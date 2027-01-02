@@ -59,9 +59,10 @@ Build 1.3 from source using the instructions below. The [older 1.2 Apple silicon
 
 Then:
 
-    git clone https://github.com/YilmazTR/Agenticbrowser.git
+    git clone --branch faster-tabs-1.3 https://github.com/YilmazTR/Agenticbrowser.git
     cd Agenticbrowser/app
-    npm install
+    npm ci
+    node node_modules/electron/install.js
     npm start              # try it
     npm run package        # makes the app in app/dist
 
@@ -87,10 +88,14 @@ The automated tests run on macOS, Windows and Linux. Everyday use with a real mo
 | Cmd+, | Settings |
 
 ## Privacy
+- The desktop app rejects redirects from Ollama. If you set `AGENTIC_OLLAMA_URL`, use the direct HTTP or HTTPS endpoint on localhost, 127.0.0.1 or [::1].
 - The assistant uses only models on this computer. Ollama's cloud models are not offered.
 - Passwords, security codes and card fields are never filled in by the assistant, and their contents are not given to the model.
 - Bookmarks, history, open tabs and conversations stay in files on this computer. Private tabs are not saved.
 - Websites and your search engine still see what you visit, as in any browser.
+
+## Recovering saved data
+If a JSON file cannot be parsed, the app preserves a recovery copy with the suffix `.damaged` before saving fresh data. If that copy already exists or the file cannot be read, a startup warning identifies which data will not be saved. Back up both files before attempting repairs. Recovery copies can contain private information and are not removed by Clear browsing data.
 
 ## Limits
 - AI models make mistakes. Read each request before allowing it, and check important answers.

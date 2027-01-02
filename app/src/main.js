@@ -206,6 +206,12 @@ else {
   app.whenReady().then(() => {
     store = new Store(app.getPath('userData'));
     chats = new Chats(app.getPath('userData'));
+    if (store.readOnly || chats.readOnly) {
+      dialog.showErrorBox('Some changes will not be saved',
+        'Agentic Browser could not safely read ' +
+        [store.readOnly && 'browser settings and browsing data', chats.readOnly && 'saved conversations'].filter(Boolean).join(' and ') +
+        '. The affected files will not be changed. Check file permissions and recovery copies before restarting.');
+    }
     nativeTheme.themeSource = store.data.settings.theme;
     for (const partition of [web.NORMAL, web.PRIVATE]) web.setUp(partition, { window: () => window, downloads, settings: () => store.data.settings });
     menu.bar();

@@ -18,7 +18,16 @@ class File {
       for (const key of Object.keys(empty))
         if (typeof saved[key] === typeof empty[key] && Array.isArray(saved[key]) === Array.isArray(empty[key])) this.data[key] = saved[key];
     } catch (error) {
-      if (error.code !== 'ENOENT') try { fs.renameSync(file, file + '.damaged'); } catch { /* keep going */ }
+      if (error.code === 'ENOENT') return;
+      // Never replace an unreadable file or overwrite a previous recovery copy.
+      if (error instanceof SyntaxError) {
+        try {
+          fs.copyFileSync(file, file + '.damaged', fs.constants.COPYFILE_EXCL);
+          return;
+        } catch { /* keep the original in place */ }
+      }
+      this.readOnly = true;
+      console.error('Cannot read browser data. Changes to this file will not be saved.');
     }
   }
 
@@ -29,10 +38,11 @@ class File {
 
   flush() {
     clearTimeout(this.timer);
+    if (this.readOnly) return;
     try {
       fs.writeFileSync(this.file + '.new', JSON.stringify(this.data), { mode: 0o600 });
       fs.renameSync(this.file + '.new', this.file);
-    } catch (error) { console.error('Could not save', this.file, error.message); } // a full disk should not stop browsing
+    } catch { console.error('Could not save browser data. Check available space and file permissions.'); }
   }
 }
 
@@ -51,6 +61,16 @@ function matches(entry, wanted) {
 class Store extends File {
   constructor(folder) {
     super(path.join(folder, 'browser-data.json'), EMPTY);
+    // A valid JSON array can still contain broken rows. Keep the usable ones.
+    const page = item => typeof item?.url === 'string' && isWeb(item.url);
+    const titled = item => ({ ...item, title: typeof item.title === 'string' && item.title || item.url });
+    this.data.bookmarks = this.data.bookmarks.filter(page).map(titled);
+    this.data.history = this.data.history.filter(page).map(item => ({
+      ...titled(item),
+      count: Number.isSafeInteger(item.count) && item.count > 0 ? item.count : 1,
+      time: Number.isFinite(item.time) ? item.time : 0,
+    }));
+    this.data.shortcuts = this.data.shortcuts.filter(s => typeof s?.name === 'string' && typeof s.text === 'string');
     const saved = this.data.settings;
     this.data.settings = { ...SETTINGS };
     this.set(saved);

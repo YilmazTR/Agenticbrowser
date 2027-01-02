@@ -12,6 +12,9 @@
     "package": "node build/package.js",
     "lint": "eslint ."
   },
+  "overrides": {
+    "@electron/asar": { "glob": "15.0.21" }
+  },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
     "@electron/packager": "^20.3.1",

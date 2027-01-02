@@ -7,7 +7,7 @@ class ModelError extends Error {}
 
 const HOST = (() => {
   const url = new URL(process.env.AGENTIC_OLLAMA_URL || 'http://127.0.0.1:11434');
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error('The model must run on this computer.');
+  if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error('The model must run on this computer.');
   return url.origin;
 })();
 const CONTEXT = 16384; // the same for every request: changing it makes Ollama reload the model
@@ -18,10 +18,18 @@ const PREFERRED = [/^gemma4/, /^qwen2\.5:14b/, /^qwen3:(8b|latest|14b)/, /^qwen/
 async function call(path, body, signal) {
   let res;
   try {
-    res = await fetch(HOST + path, body && { method: 'POST', body: JSON.stringify(body), signal });
+    // The configured origin is local. Never forward a request to a redirect target.
+    res = await fetch(HOST + path, {
+      redirect: 'manual', signal,
+      ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ModelError('Ollama is not running.');
+  }
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel();
+    throw new ModelError('Ollama returned a redirect. Use its direct local address.');
   }
   if (!res.ok) {
     const detail = await res.json().then(r => r.error, () => res.statusText);

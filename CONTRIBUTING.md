@@ -6,7 +6,8 @@ Bug reports and ideas are welcome: [open an issue](https://github.com/YilmazTR/A
 You need Node.js 22.12 or newer.
 
     cd app
-    npm install
+    npm ci
+    node node_modules/electron/install.js
     npm start
 
 Ollama is needed to use the assistant, but not for the tests.
@@ -24,6 +25,8 @@ The tests open the real app with scripted model replies. Add one for anything yo
 Optional live smoke test (macOS/Linux): start Ollama, substitute an installed local model name and run only this test from app/. It compares two checked local fixtures while a third is open.
 
     LIVE_MODEL=gemma4-agy:26b node --test --test-name-pattern="local model comparison" test/app.test.js
+
+Packaging uses a temporary `@electron/asar` override for `glob` (GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3). Remove the override once the upstream range supports a patched release, regenerate the lockfile, and recheck package contents and tests on all three platforms. Keep release archives separate from the build target: packaging replaces its platform output, and failed builds may leave partial output. Never distribute a failed or testable build.
 
 ## Where things are
 

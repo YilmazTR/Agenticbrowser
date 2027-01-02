@@ -22,6 +22,71 @@ test('fast lookup preserves bookmark priority, order, limits and edits', () => {
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+test('a packaging failure preserves unrelated release files', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packaging-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  for (const dir of ['dist', 'build', 'node_modules/@electron/fuses', 'node_modules/@electron/packager'])
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+  const notes = path.join(root, 'dist', 'notes.txt');
+  fs.writeFileSync(notes, 'previous release');
+  fs.copyFileSync(path.join(__dirname, '../build/package.js'), path.join(root, 'build/package.js'));
+  fs.writeFileSync(path.join(root, 'node_modules/@electron/fuses/index.js'), 'module.exports = {};');
+  fs.writeFileSync(path.join(root, 'node_modules/@electron/packager/index.js'), 'throw Error("fixture packaging failure");');
+  const result = spawnSync(process.execPath, ['build/package.js'], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /fixture packaging failure/);
+  assert.equal(fs.readFileSync(notes, 'utf8'), 'previous release');
+});
+
+test('Ollama requests stay on the configured origin and reject redirects', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    calls.push([options.method || 'GET', options.redirect]);
+    return new Response(null, { status: 307, headers: { Location: '/moved' } });
+  });
+  await assert.rejects(ollama.models(), /redirect/);
+  await assert.rejects(ollama.chat({ model: 'test', messages: [] }), /redirect/);
+  await assert.rejects(ollama.download('test', () => {}), /redirect/);
+  assert.deepEqual(calls, [['GET', 'manual'], ['POST', 'manual'], ['POST', 'manual']]);
+});
+
+test('bad rows do not break history search, bookmark export or shortcuts', t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
+  t.after(() => fs.rmSync(folder, { recursive: true }));
+  const url = 'https://example.org/';
+  const rows = [null, 5, {}, { url: 'invalid' }, { url, title: 7, count: 'bad' }];
+  const shortcut = { name: 'read', text: 'Read', mode: 'ask' };
+  fs.writeFileSync(path.join(folder, 'browser-data.json'), JSON.stringify({
+    history: rows, bookmarks: rows, shortcuts: [null, shortcut],
+  }));
+  const store = new Store(folder);
+  store.flush();
+  assert.deepEqual(store.suggest('example'), [{ url, title: url }]);
+  assert.equal(store.searchHistory('example')[0].count, 1);
+  assert.deepEqual(bookmarks.parse(bookmarks.write(store.data.bookmarks)), [{ url, title: url }]);
+  assert.deepEqual(store.data.shortcuts, [shortcut]);
+  store.visit(url, 'Example');
+  store.flush();
+  assert.equal(store.data.history[0].count, 2);
+});
+
+test('a second damaged file cannot replace the first backup or be overwritten on exit', t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
+  t.after(() => fs.rmSync(folder, { recursive: true }));
+  const file = path.join(folder, 'browser-data.json');
+  fs.writeFileSync(file, '{first');
+  new Store(folder).flush();
+  fs.writeFileSync(file, '{second');
+  const warning = t.mock.method(console, 'error', () => {});
+  const store = new Store(folder);
+  store.flush();
+  assert.equal(store.readOnly, true);
+  assert.equal(warning.mock.callCount(), 1);
+  assert.equal(fs.readFileSync(file + '.damaged', 'utf8'), '{first');
+  assert.equal(fs.readFileSync(file, 'utf8'), '{second');
+});
 
 test('address bar tells addresses from searches', () => {
   assert.equal(toUrl('example.com', 'google'), 'https://example.com/');
