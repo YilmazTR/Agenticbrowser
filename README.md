@@ -10,6 +10,17 @@ A desktop web browser with an AI assistant that runs on your own computer, throu
 
 ## What it does
 
+### Faster browsing in 1.3
+
+Open the left sidebar with **Cmd+Shift+A** (Ctrl+Shift+A on Windows and Linux). Search by page title or URL, use the up and down arrows to choose a result, then press Enter. Escape closes the sidebar.
+
+- **Pin** a page to list it first in the sidebar and protect it from “Close Other Tabs” and “Close Tabs to the Right”. You can still close it directly.
+- **Mute** an individual tab. Both pin and mute settings follow ordinary web tabs when restoring the last session.
+- **Recently closed** lists the last 20 ordinary pages closed in this session. Pick one to reopen it. Private pages never enter this list.
+- **Find in Page** shows a live count. Press Enter for the next result or Shift+Enter for the previous one. Turn on Match case to distinguish “May” from “may”.
+
+The tab strip reuses unchanged controls, background tabs restore in a batch, and address suggestions stop at eight unique results. Run `node build/bench.js` from `app/` to measure local search work and simulated view calls, not network speed.
+
 **Ask.** Read one page, compare selected tabs, use all loaded tabs (up to eight), or choose No page. On long pages the assistant picks relevant passages. “Read the whole page” processes up to 12 sections of extracted text and reports when the page exceeds this limit.
 
 ### Compare specific pages in 1.2
@@ -34,7 +45,7 @@ The list omits URL queries and fragments, so it may not identify a unique page. 
 ![Settings in dark mode](docs/settings-dark.png)
 
 ## Install
-There is no ready-made download yet ([why](ROADMAP.md#easy-to-install)), so you make the app on your own computer. You need:
+Build 1.3 from source using the instructions below. The [older 1.2 Apple silicon test package](https://github.com/YilmazTR/Agenticbrowser/releases/tag/v1.2.0-beta.1) is unsigned and not notarized. It does not include the new 1.3 features. For the current build you need:
 
 - [Node.js](https://nodejs.org) 22.12 or newer
 - [Ollama](https://ollama.com) with a model, such as `ollama pull gemma4:26b` (24 GB of memory) or `ollama pull qwen3:8b` (less memory)
@@ -56,6 +67,9 @@ The automated tests run on macOS, Windows and Linux. Everyday use with a real mo
 | Keys (Ctrl instead of Cmd on Windows and Linux) | What they do |
 | --- | --- |
 | Cmd+J | Show or hide the assistant |
+| Cmd+Shift+A | Search open and recently closed tabs |
+| Cmd+Shift+P | Pin or unpin this tab |
+| Cmd+Shift+M | Mute or unmute this tab |
 | Cmd+T, Cmd+W, Cmd+Shift+T | New tab, close tab, reopen closed tab |
 | Cmd+Shift+N | New private tab |
 | Cmd+L | Address bar |

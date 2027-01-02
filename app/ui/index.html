@@ -16,6 +16,10 @@
   <symbol id="star" viewBox="0 0 20 20"><path d="m10 3 2.1 4.5 4.9.6-3.6 3.4.9 4.9L10 14l-4.3 2.4.9-4.9L3 8.1l4.9-.6z"/></symbol>
   <symbol id="panel" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM12 4v12"/></symbol>
   <symbol id="menu" viewBox="0 0 20 20"><path d="M4 6h12M4 10h12M4 14h12"/></symbol>
+  <symbol id="rail" viewBox="0 0 20 20"><path d="M2 4h16v12H2zM8 4v12M5 8h.1M5 11h.1"/></symbol>
+  <symbol id="pin" viewBox="0 0 20 20"><path d="M6 3h8l-1 2v4l3 3H4l3-3V5zM10 12v5"/></symbol>
+  <symbol id="sound" viewBox="0 0 20 20"><path d="M3 8h3l5-4v12l-5-4H3zM14 7q3 3 0 6"/></symbol>
+  <symbol id="muted" viewBox="0 0 20 20"><path d="M2 8h3l5-4v12l-5-4H2zM13 8l4 4m0-4-4 4"/></symbol>
   <symbol id="clock" viewBox="0 0 20 20"><path d="M10 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M10 6.5V10l2.5 1.5"/></symbol>
   <symbol id="private" viewBox="0 0 20 20"><path d="M3 9.5h14M6 9.5l1-5h6l1 5M6.5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4M13.5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4M8.5 13.5h3"/></symbol>
   <symbol id="send" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></symbol>
@@ -26,6 +30,7 @@
   <div id="strip"><div id="tabs" role="tablist" aria-label="Tabs"></div>
     <button id="new-tab" class="icon" title="New tab"><svg><use href="#plus"/></svg></button></div>
   <div id="toolbar">
+    <button id="shelf-toggle" class="icon" title="Search and manage tabs" aria-controls="shelf" aria-expanded="false"><svg><use href="#rail"/></svg></button>
     <button id="go-back" class="icon" title="Back"><svg><use href="#back"/></svg></button>
     <button id="go-forward" class="icon" title="Forward"><svg><use href="#forward"/></svg></button>
     <button id="go-reload" class="icon" title="Reload"><svg><use href="#reload"/></svg></button>
@@ -36,11 +41,20 @@
     <button id="menu-button" class="icon" title="Menu"><svg><use href="#menu"/></svg></button>
   </div>
   <form id="find" hidden><input id="find-text" aria-label="Find in page" placeholder="Find in page">
+    <output id="match-count" aria-live="polite"></output>
+    <label><input type="checkbox" id="match-case"> Match case</label>
+    <button type="button" id="find-prev" class="text">Previous</button>
     <button class="text">Next</button><button type="button" id="find-close" class="icon" title="Close"><svg><use href="#x"/></svg></button></form>
   <div id="downloads" hidden></div>
 </header>
 
 <main>
+  <nav id="shelf" aria-label="Tab manager" hidden>
+    <div class="shelf-head"><strong>Tabs</strong><button class="icon" id="shelf-close" title="Hide tab manager"><svg><use href="#x"/></svg></button></div>
+    <input type="search" id="tab-query" placeholder="Search tabs and URLs" aria-label="Search tabs and URLs" autocomplete="off" spellcheck="false">
+    <div id="shelf-list"></div>
+    <button id="shelf-new" class="text"><svg><use href="#plus"/></svg>New tab</button>
+  </nav>
   <section id="page">
     <div id="home" hidden>
       <h1 id="home-title">Where to?</h1>

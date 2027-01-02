@@ -8,6 +8,7 @@ const path = require('node:path');
 const { _electron } = require('playwright-core');
 
 const PAGES = {
+  '/reading': '<title>Field notes</title><p>Harbour harbour Harbour</p>',
   '/north': '<title>North Hall</title><p>North Hall has 42 seats.</p>',
   '/south': '<title>South Hall</title><p>South Hall has 67 seats.</p>',
   '/east': '<title>East Hall</title><p>East Hall has 99 seats.</p>',
@@ -153,6 +154,49 @@ test('tabs: open, switch, close', async () => {
   await until(() => current().title === 'Two');
   await ui.locator('.tab', { hasText: 'Form' }).getByTitle('Close tab').click();
   await until(n => state.tabs.length === n, before);
+});
+
+test('tab manager filters, switches, pins, mutes and reopens a specific page', async () => {
+  await ui.click('#new-tab');
+  await open('/reading', 'Field notes');
+  const id = await ui.evaluate(() => state.active);
+  await ui.click('#shelf-toggle');
+  await ui.fill('#tab-query', 'field reading');
+  const row = ui.locator('.shelf-row.active');
+  await row.getByTitle('Pin tab').click();
+  await until(() => current().pinned);
+  await row.getByTitle('Mute tab').click();
+  await until(() => current().muted);
+  assert.equal(await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/reading')).isAudioMuted()), true);
+  await ui.fill('#tab-query', 'two');
+  await ui.press('#tab-query', 'Enter');
+  await until(() => current().title === 'Two');
+  await command('close', id);
+  await until(() => state.closed[0].title === 'Field notes');
+  await ui.fill('#tab-query', 'field');
+  await ui.locator('.jump', { hasText: 'Reopen' }).click();
+  await until(() => current().title === 'Field notes' && current().pinned && current().muted && !current().loading);
+  await ui.click('#shelf-close');
+});
+
+test('live page search counts matches, changes direction and respects case', async () => {
+  await open('/reading', 'Field notes');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('ui', 'focus', 'find'));
+  await ui.fill('#find-text', 'Harbour');
+  const count = value => until(v => document.querySelector('#match-count').textContent === v, value);
+  await count('1 of 3');
+  await ui.press('#find-text', 'Enter');
+  await count('2 of 3');
+  await ui.press('#find-text', 'Shift+Enter');
+  await count('1 of 3');
+  await ui.check('#match-case');
+  await until(() => /^[12] of 2$/.test(document.querySelector('#match-count').textContent));
+  await ui.fill('#find-text', 'absent');
+  await count('No matches');
+  await ui.press('#find-text', 'Escape');
+  assert.ok(await ui.isHidden('#find'));
+  await command('close', await ui.evaluate(() => state.active));
+  await until(() => current().title === 'Two');
 });
 
 test('bookmarks and suggestions', async () => {
@@ -402,6 +446,10 @@ test('private tabs leave no trace', async () => {
   await normal.evaluate(() => { document.cookie = 'who=normal'; });
   await command('newTab', true);
   await until(() => current().private && document.body.classList.contains('private'));
+  assert.deepEqual(await ui.evaluate(() => state.closed), []);
+  await ui.click('#shelf-toggle');
+  assert.doesNotMatch(await ui.innerText('#shelf-list'), /Two|Field notes|Recently closed/);
+  await ui.click('#shelf-close');
   assert.equal(await ui.inputValue('#prompt'), '');
   assert.doesNotMatch(await chatText(), /normal reply/);
   assert.deepEqual(await command('chats'), []);
@@ -439,10 +487,14 @@ test('clearing browsing data', async () => {
 
 test('tabs, bookmarks and settings survive a restart', async () => {
   await open('/two', 'Two');
+  await command('pin', await ui.evaluate(() => state.active));
+  await command('mute', await ui.evaluate(() => state.active));
+  await until(() => current().muted && current().pinned);
   const before = (await tabs()).filter(t => t.url).length;
   await app.close();
   await launch();
   await until(() => current().title === 'Two');
   assert.equal((await tabs()).length, before);
+  assert.ok(await ui.evaluate(() => current().pinned && current().muted));
   assert.equal(await ui.evaluate(() => state.bookmarks.length), 1);
 });

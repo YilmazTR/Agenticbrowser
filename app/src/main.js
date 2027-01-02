@@ -58,6 +58,9 @@ const COMMANDS = {
   newTab: hidden => { tabs.open({ hidden: hidden === true }); focusUi('address'); },
   openPage: page => tabs.openPage(page),
   show: id => { const tab = tabs.get(id); if (tab) tabs.show(tab); },
+  pin: id => tabs.toggle(id, 'pinned'),
+  mute: id => tabs.toggle(id, 'muted'),
+  reopen: id => tabs.reopen(id),
   close: id => { const tab = tabs.get(id); if (tab) tabs.close(tab); },
   move: (id, before) => {
     const tab = tabs.get(id);
@@ -80,8 +83,11 @@ const COMMANDS = {
   reload: () => { const tab = active(); if (tab.error) tabs.go(tab, tab.url); else contents()?.reload(); },
   stopLoading: () => contents()?.stop(),
   suggest: text => store.suggest(String(text)),
-  find: (text, next, forward = true) => {
-    if (text) contents()?.findInPage(text, { findNext: !next, forward }); else contents()?.stopFindInPage('clearSelection');
+  find: (text, next, forward = true, matchCase = false, id) => {
+    if (id !== active().id || !contents()) return;
+    if (!next && text && active().findId) contents().stopFindInPage('clearSelection');
+    active().findId = text ? contents().findInPage(text, { findNext: !next, forward, matchCase }) : null;
+    if (!text) contents().stopFindInPage('clearSelection');
   },
   focusPage: () => contents()?.focus(),
 
@@ -178,9 +184,9 @@ function createWindow() {
   tabs = new Tabs({ window, store, changed: pushState, menu: menu.page, closedLast: () => tabs.open(), privateDone: () => web.clear(web.PRIVATE).catch(console.error) });
   assistant = new Assistant({ tabs, store, chats, home: () => SEARCH[store.data.settings.search].home, send: event => ui('chat', event) });
   tabs.onPrivacyChange = () => { assistant.reset(); ui('boundary'); };
+  tabs.found = (id, index, total) => ui('matches', { id, index, total });
   const saved = store.data.settings.startup === 'restore' ? [...store.data.tabs] : [], current = store.data.active;
-  saved.forEach(t => tabs.open({ ...t, activate: false }));
-  if (tabs.list.length) tabs.show(tabs.list[current] || tabs.list[0]); else tabs.open();
+  tabs.restore(saved, current);
   window.loadFile(path.join(__dirname, '../ui/index.html'));
   window.once('ready-to-show', () => window.show());
   window.on('resize', () => tabs.layout());

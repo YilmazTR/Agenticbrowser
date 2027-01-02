@@ -27,6 +27,11 @@ What has been done and what comes next. Dates are left out on purpose: items mov
 - [x] Search saved conversations by question, answer or source.
 - [x] Separate private and normal assistant sessions. Bind long reads to the original document.
 
+### 1.3 Browsing and responsiveness
+- [x] Search, pin, mute and reopen tabs from a vertical sidebar.
+- [x] Count matches and move both ways through a page.
+- [x] Batch tab restoration, reuse tab controls and benchmark local search and layout operations.
+
 ## Planned
 
 ### Easy to install
@@ -34,7 +39,7 @@ What has been done and what comes next. Dates are left out on purpose: items mov
 - [ ] Windows and Linux installers
 - [ ] Automatic updates (needs signed downloads first)
 
-### 1.3 More private, more languages
+### More private, more languages
 - [ ] Turkish interface
 - [ ] Tracker and ad blocking
 - [ ] Per-site permissions page
@@ -46,7 +51,7 @@ What has been done and what comes next. Dates are left out on purpose: items mov
 - [ ] A published set of test tasks for comparing models
 
 ### Later
-- [ ] Tab groups and vertical tabs
+- [ ] Named tab groups and saved workspaces
 - [ ] Filling in passwords from the system's password store
 - [ ] Support for some Chrome extensions
 

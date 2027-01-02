@@ -7,6 +7,18 @@ const ollama = require('../src/ollama');
 const { split, pick } = require('../src/reading');
 const bookmarks = require('../src/bookmarks');
 const { Store, Chats } = require('../src/store');
+
+test('fast lookup preserves bookmark priority, order, limits and edits', () => {
+  const history = Array.from({ length: 500 }, (_, i) => ({ title: 'Site ' + i, url: 'https://example.org/' + i }));
+  const bookmark = { ...history[0], title: 'Site favorite' };
+  const store = Object.assign(Object.create(Store.prototype), { data: { history, bookmarks: [bookmark] } });
+  assert.deepEqual(store.suggest('site'), [bookmark, ...history.slice(1, 8)]);
+  assert.deepEqual(store.searchHistory('SITE example'), history.slice(0, 300));
+  bookmark.title = 'Updated';
+  assert.deepEqual(store.suggest('favorite'), []);
+  assert.deepEqual(store.suggest('updated'), [bookmark]);
+  assert.deepEqual(store.searchHistory('site 499'), [history[499]]);
+});
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

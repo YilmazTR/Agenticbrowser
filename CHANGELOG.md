@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (development build)
+
+- Added a searchable sidebar, pinned tabs, per-tab muting and selective reopening of the last 20 ordinary pages closed this session.
+- Bulk close commands skip pinned tabs and tabs in the other privacy mode.
+- Added live match counts, backward navigation and case-sensitive page search.
+- Reduced repeated native view updates, tab strip reconstruction and session restore work. Local suggestions and history search now stop at their result limits.
+
 ## 1.2.0
 
 - Ask about selected tabs without reading every open page. Reloads and navigations invalidate the selection.

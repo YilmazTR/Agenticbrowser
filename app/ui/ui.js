@@ -24,15 +24,25 @@ const host = url => { try { return new URL(url).host.replace(/^www\./, ''); } ca
 
 // ---------- tabs, toolbar and built-in pages ----------
 
-let shownTab, shownUrl, lastTabs = '', lastHome = '', lastPage = '', full = false;
+let shownTab, shownUrl, lastHome = '', lastPage = '', full = false;
+const tabNodes = new Map();
 
 function renderTabs() {
-  const key = JSON.stringify([state.tabs, state.active, state.working]);
-  if (key === lastTabs) return;
-  lastTabs = key;
-  $('tabs').replaceChildren(...state.tabs.map(t => {
+  const strip = $('tabs'), ids = new Set(state.tabs.map(t => t.id));
+  for (const [id, cached] of tabNodes) if (!ids.has(id)) {
+    cached.node.remove();
+    tabNodes.delete(id);
+  }
+  state.tabs.forEach((t, i) => {
     const title = t.title || (t.url ? host(t.url) : t.private ? 'Private tab' : 'New tab');
-    const picture = t.favicon && !t.loading ? make('img', { src: t.favicon, alt: '', onerror() { this.replaceWith(make('i', { className: 'dot' })); } })
+    const key = JSON.stringify([title, t.loading, t.favicon, t.pinned, t.muted, t.audible, t.id === state.working]);
+    const cached = tabNodes.get(t.id);
+    if (cached?.key === key) {
+      if (strip.children[i] !== cached.node) strip.insertBefore(cached.node, strip.children[i] || null);
+      if (cached.node.getAttribute('aria-selected') !== String(t.id === state.active)) cached.node.setAttribute('aria-selected', t.id === state.active);
+      return;
+    }
+    const picture = t.private ? icon('private') : t.pinned ? icon('pin') : t.favicon && !t.loading ? make('img', { src: t.favicon, alt: '', onerror() { this.replaceWith(make('i', { className: 'dot' })); } })
       : t.private && !t.loading ? icon('private') : make('i', { className: 'dot' });
     const close = make('button', { className: 'icon', title: 'Close tab', onclick: e => { e.stopPropagation(); call('close', t.id); } }, icon('x'));
     const tab = make('div', {
@@ -44,12 +54,83 @@ function renderTabs() {
       ondragstart: e => e.dataTransfer.setData('text/tab', t.id),
       ondragover: e => e.preventDefault(),
       ondrop: e => { const id = Number(e.dataTransfer.getData('text/tab')); if (id) call('move', id, t.id); },
-    }, picture, make('span', { textContent: title }), close);
+    }, picture, make('span', { textContent: title }), t.muted || t.audible ? make('button', {
+      className: 'icon audio', title: t.muted ? 'Unmute tab' : 'Mute tab', onclick: e => { e.stopPropagation(); call('mute', t.id); },
+    }, icon(t.muted ? 'muted' : 'sound')) : null, close);
+    tab.classList.toggle('pinned', t.pinned);
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', t.id === state.active);
-    return tab;
-  }));
+    cached?.node.remove();
+    strip.insertBefore(tab, strip.children[i] || null);
+    tabNodes.set(t.id, { key, node: tab });
+  });
+  if (shownTab !== state.active) tabNodes.get(state.active)?.node.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  renderShelf();
 }
+
+let shelfKey = '';
+const compact = () => matchMedia('(max-width: 990px)').matches;
+function shelf(open) {
+  $('shelf').hidden = !open;
+  $('shelf-toggle').setAttribute('aria-expanded', open);
+  $('tab-query').value = '';
+  if (open) { renderShelf(); $('tab-query').focus(); }
+  else { shelfKey = ''; $('shelf-list').replaceChildren(); }
+}
+function renderShelf() {
+  if ($('shelf').hidden) return;
+  const hidden = current().private;
+  const query = $('tab-query').value.trim().toLowerCase();
+  const words = query.split(/\s+/);
+  const match = t => words.every(w => (t.title + ' ' + t.url).toLowerCase().includes(w));
+  const open = state.tabs.filter(t => t.private === hidden && match(t));
+  const closed = hidden ? [] : (state.closed || []).filter(match);
+  const key = JSON.stringify([query, state.active, open.map(t => [t.id, t.title, t.url, t.pinned, t.muted, t.audible]), closed]);
+  if (shelfKey === key) return;
+  shelfKey = key;
+  const list = $('shelf-list');
+  const rows = [];
+  function group(label, tabs, recent = false) {
+    if (!tabs.length) return;
+    rows.push(make('h2', { textContent: label + ' · ' + tabs.length }));
+    for (const t of tabs) {
+      const title = t.title || (t.url ? host(t.url) : hidden ? 'Private tab' : 'New tab');
+      const jump = make('button', { className: 'jump', title: t.url || title, onclick: () => {
+        if (compact()) shelf(false);
+        call(recent ? 'reopen' : 'show', t.id);
+      } }, make('span', { textContent: title }), make('small', { textContent: recent ? 'Reopen · ' + host(t.url) : host(t.url) }));
+      const row = make('div', { className: 'shelf-row' + (t.id === state.active ? ' active' : '') }, jump);
+      const action = (name, title, symbol, pressed) => {
+        const el = make('button', { className: 'icon', title, onclick: () => call(name, t.id) }, icon(symbol));
+        if (pressed !== undefined) el.setAttribute('aria-pressed', pressed);
+        row.append(el);
+      };
+      if (!recent) {
+        action('pin', t.pinned ? 'Unpin tab' : 'Pin tab', 'pin', t.pinned);
+        action('mute', t.muted ? 'Unmute tab' : 'Mute tab', t.muted ? 'muted' : 'sound', t.muted);
+        action('close', 'Close tab', 'x');
+      }
+      rows.push(row);
+    }
+  }
+  group('Pinned', open.filter(t => t.pinned));
+  group(hidden ? 'Private tabs' : 'Open tabs', open.filter(t => !t.pinned));
+  group('Recently closed', closed, true);
+  list.replaceChildren(...(rows.length ? rows : [make('p', { className: 'hint', textContent: 'No matching tabs.' })]));
+}
+$('shelf-toggle').onclick = () => shelf($('shelf').hidden);
+$('shelf-close').onclick = () => shelf(false);
+$('shelf-new').onclick = () => { if (compact()) shelf(false); call('newTab', !!current().private); };
+$('tab-query').oninput = renderShelf;
+$('shelf').onkeydown = e => {
+  if (e.key === 'Escape') { shelf(false); call('focusPage'); }
+  if (e.key === 'Enter' && e.target === $('tab-query')) $('shelf-list').querySelector('.jump')?.click();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const items = [$('tab-query'), ...$('shelf-list').querySelectorAll('.jump')];
+    items[(items.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  }
+};
 
 function places(title, list) {
   if (!list.length) return [];
@@ -59,6 +140,7 @@ function places(title, list) {
 
 function render() {
   const tab = current();
+  if (shownTab !== tab.id || shownUrl !== tab.url) resetFind();
   $('show-chats').hidden = !!tab.private;
   updateChoices();
   renderTabs();
@@ -86,8 +168,8 @@ function render() {
   renderPage(tab.url ? '' : tab.page || '');
   $('failed').hidden = !tab.error;
   if (tab.error) $('failed-text').textContent = `${host(tab.url)}: ${explain(tab.error)}`;
-  const home = JSON.stringify([state.bookmarks, state.recent]);
-  if (!tab.url && home !== lastHome) {
+  const home = !tab.url && !tab.page && !tab.private && JSON.stringify([state.bookmarks, state.recent]);
+  if (home && home !== lastHome) {
     lastHome = home;
     $('home-lists').replaceChildren(...places('Bookmarks', state.bookmarks), ...places('Visited often', state.recent));
   }
@@ -113,9 +195,13 @@ function explain({ code, text }) {
   return text;
 }
 
+let previousBounds;
 function reportBounds() {
   const r = $('page').getBoundingClientRect(), top = $('page').classList.contains('working') ? 3 : 0;
-  call('bounds', { x: r.x, y: r.y + top, width: r.width, height: r.height - top });
+  const bounds = { x: r.x, y: r.y + top, width: r.width, height: r.height - top };
+  if (previousBounds && Object.keys(bounds).every(k => bounds[k] === previousBounds[k])) return;
+  previousBounds = bounds;
+  call('bounds', bounds);
 }
 new ResizeObserver(reportBounds).observe($('page'));
 
@@ -125,7 +211,10 @@ $('go-forward').onclick = () => call('forward');
 $('go-reload').onclick = () => call(current().loading ? 'stopLoading' : 'reload');
 $('retry').onclick = () => call('reload');
 $('star-button').onclick = () => call('bookmark');
-$('toggle').onclick = () => call('settings', { sidebar: !state.settings.sidebar });
+$('toggle').onclick = () => {
+  if (compact() && !$('shelf').hidden) { shelf(false); if (state.settings.sidebar) return; }
+  call('settings', { sidebar: !state.settings.sidebar });
+};
 $('menu-button').onclick = () => call('mainMenu');
 $('address').onfocus = e => e.target.select();
 $('address').oninput = async e => {
@@ -137,11 +226,33 @@ $('address').onkeydown = e => { if (e.key === 'Escape') { e.target.value = curre
 $('address-form').onsubmit = e => { e.preventDefault(); const text = $('address').value; $('address').blur(); call('go', text); };
 $('home-form').onsubmit = e => { e.preventDefault(); call('go', $('home-text').value); $('home-text').value = ''; };
 
-let found = '';
-$('find').onsubmit = e => { e.preventDefault(); const text = $('find-text').value; call('find', text, text === found, true); found = text; };
-function closeFind() { $('find').hidden = true; found = ''; call('find', ''); call('focusPage'); }
+let found = '', findTimer;
+function searchPage(forward = true) {
+  clearTimeout(findTimer);
+  const text = $('find-text').value;
+  $('match-count').textContent = '';
+  call('find', text, text === found, forward, $('match-case').checked, state.active);
+  found = text;
+}
+function resetFind() {
+  clearTimeout(findTimer);
+  $('find').hidden = true;
+  $('find-text').value = found = '';
+  $('match-count').textContent = '';
+}
+$('find-text').oninput = () => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(searchPage, 110);
+};
+$('match-case').onchange = () => { found = ''; searchPage(); };
+$('find-prev').onclick = () => searchPage(false);
+$('find').onsubmit = e => { e.preventDefault(); searchPage(); };
+function closeFind() { resetFind(); call('find', '', false, true, false, state.active); call('focusPage'); }
 $('find-close').onclick = closeFind;
-$('find').onkeydown = e => { if (e.key === 'Escape') closeFind(); };
+$('find').onkeydown = e => {
+  if (e.key === 'Escape') closeFind();
+  if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); searchPage(false); }
+};
 
 // ---------- settings, history and bookmarks ----------
 
@@ -279,9 +390,11 @@ const mode = () => document.querySelector('[name=mode]:checked').value;
 const selected = new Set();
 let choiceKey = '';
 function updateChoices() {
-  const choices = state.tabs.filter(t => t.documentId && t.url && !t.loading && !t.error && t.private === current().private);
+  const hidden = current().private;
+  const choices = state.tabs.filter(t => t.documentId && t.url && !t.loading && !t.error && t.private === hidden);
   for (const id of selected) if (!choices.some(t => t.documentId === id)) selected.delete(id);
   $('sources').hidden = mode() !== 'ask' || $('scope').value !== 'selected';
+  if ($('sources').hidden) { choiceKey = ''; return; }
   const key = JSON.stringify([choices.map(t => [t.documentId, t.title]), [...selected]]);
   if (choiceKey === key) return;
   choiceKey = key;
@@ -501,7 +614,10 @@ $('model').onchange = e => call('settings', { model: e.target.value });
 window.addEventListener('focus', () => { if (!ready && !$('setup').querySelector('button:disabled')) checkModels(); });
 
 window.browser.on((name, data) => {
+  if (name === 'matches' && data.id === state.active && !$('find').hidden && found === $('find-text').value)
+    $('match-count').textContent = data.total ? data.index + ' of ' + data.total : 'No matches';
   if (name === 'boundary') {
+    shelf(false);
     selected.clear(); choiceKey = ''; $('scope').value = 'page'; setMode('ask');
     $('prompt').value = ''; setQuote(''); renderShortcuts();
     answer = null; answerText = ''; showChats(false); welcome();
@@ -514,7 +630,8 @@ window.browser.on((name, data) => {
   if (name === 'model-progress') { const b = $('setup').querySelector('button'); if (b) b.textContent = data === null ? 'Preparing…' : `Downloading ${data}%`; }
   if (name === 'focus') {
     if (data === 'find') { $('find').hidden = false; $('find-text').select(); }
-    else if (data === 'assistant') requestAnimationFrame(() => $('prompt').focus());
+    else if (data === 'shelf') shelf(true);
+    else if (data === 'assistant') { if (compact()) shelf(false); requestAnimationFrame(() => $('prompt').focus()); }
     else $('address').focus();
   }
 });

@@ -24,14 +24,34 @@ class Tabs {
   get(id) { return this.list.find(t => t.id === id); }
 
   /** url may be empty for a new tab page. Background tabs load when first shown, unless load is set. */
-  open({ url = '', title = '', activate = true, load = activate, opener = null, options = null, hidden = !!opener?.private } = {}) {
+  open({ url = '', title = '', activate = true, load = activate, opener = null, options = null, hidden = !!opener?.private, pinned = false, muted = false } = {}) {
     const tab = { id: this.next++, url, title, page: '', private: hidden, favicon: '', loading: false, error: null, view: null, opener };
+    tab.pinned = pinned === true;
+    tab.muted = muted === true;
     const at = opener ? this.list.indexOf(opener) + 1 : this.list.length;
     this.list.splice(at || this.list.length, 0, tab);
     if (options) this.attach(tab, options);
     else if (url && load) this.go(tab, url);
     if (activate) this.show(tab); else this.update();
     return tab;
+  }
+
+  restore(saved, index) {
+    this.restoring = true;
+    try {
+      for (const item of saved) if (item && isWeb(item.url)) {
+        this.open({ url: item.url, title: String(item.title || ''), pinned: item.pinned, muted: item.muted, activate: false });
+      }
+    } finally { this.restoring = false; }
+    if (this.list.length) this.show(this.list[index] || this.list[0]); else this.open();
+  }
+
+  toggle(id, field) {
+    const tab = this.get(id);
+    if (!tab || !['pinned', 'muted'].includes(field)) return;
+    tab[field] = !tab[field];
+    if (field === 'muted' && tab.view) tab.view.webContents.setAudioMuted(tab.muted);
+    this.update();
   }
 
   /** Show one of the browser's own pages, reusing its tab if it is already open. */
@@ -52,6 +72,12 @@ class Tabs {
     view.setBounds(this.bounds);
     this.window.contentView.addChildView(view);
     const wc = view.webContents;
+    wc.on('found-in-page', (_e, result) => {
+      if (tab === this.active && result.requestId === tab.findId && result.finalUpdate)
+        this.found?.(tab.id, result.activeMatchOrdinal, result.matches);
+    });
+    if (tab.muted) wc.setAudioMuted(true);
+    wc.on('audio-state-changed', () => { tab.audible = wc.isCurrentlyAudible(); this.changed(); });
     const sync = () => {
       if (wc.isDestroyed()) return;
       const url = wc.getURL();
@@ -146,16 +172,24 @@ class Tabs {
   }
 
   show(tab) {
+    if (this.active && this.active !== tab && this.active.findId) {
+      const wc = this.active.view?.webContents;
+      if (wc && !wc.isDestroyed()) wc.stopFindInPage('clearSelection');
+      this.active.findId = null;
+    }
     if (this.active && this.active.private !== tab.private) this.onPrivacyChange?.();
     this.active = tab;
     if (!tab.view && tab.url) this.go(tab, tab.url);
-    this.layout();
     this.update();
     if (tab.view && !tab.error) tab.view.webContents.focus();
   }
 
   close(tab) {
-    if (tab.url && !tab.private) this.closed.push({ url: tab.url, title: tab.title });
+    if (!this.list.includes(tab)) return;
+    if (isWeb(tab.url) && !tab.private) {
+      this.closed.unshift({ id: tab.id, url: tab.url, title: tab.title, pinned: tab.pinned, muted: tab.muted });
+      if (this.closed.length > 20) this.closed.pop();
+    }
     this.remove(tab);
   }
 
@@ -165,6 +199,7 @@ class Tabs {
     this.list.splice(at, 1);
     if (this.full === tab) this.full = null;
     if (tab.view) {
+      if (this.visible === tab.view) this.visible = null;
       this.window.contentView.removeChildView(tab.view);
       if (!tab.view.webContents?.isDestroyed()) tab.view.webContents?.close();
     }
@@ -176,9 +211,10 @@ class Tabs {
     } else this.update();
   }
 
-  reopen() {
-    const last = this.closed.pop();
-    if (last) this.open(last);
+  reopen(id) {
+    if (this.active?.private) return;
+    const at = id === undefined ? 0 : this.closed.findIndex(t => t.id === id);
+    if (at >= 0 && this.closed[at]) this.open(this.closed.splice(at, 1)[0]);
   }
 
   zoom(change) {
@@ -187,18 +223,31 @@ class Tabs {
   }
 
   layout() {
-    const [width, height] = this.window.getContentSize();
-    for (const tab of this.list) {
-      if (!tab.view) continue;
-      tab.view.setVisible(tab === this.active && !!tab.url && !tab.error);
-      if (tab === this.active) tab.view.setBounds(this.full === tab ? { x: 0, y: 0, width, height } : this.bounds);
+    const tab = this.active;
+    const next = tab?.url && !tab.error ? tab.view : null;
+    if (this.visible !== next) {
+      this.visible?.setVisible(false);
+      this.visible = next;
+      this.lastBounds = null;
+      next?.setVisible(true);
+    }
+    if (!next) return;
+    let bounds = this.bounds;
+    if (this.full === tab) {
+      const [width, height] = this.window.getContentSize();
+      bounds = { x: 0, y: 0, width, height };
+    }
+    if (!this.lastBounds || Object.keys(bounds).some(k => this.lastBounds[k] !== bounds[k])) {
+      next.setBounds(bounds);
+      this.lastBounds = bounds;
     }
   }
 
   update() {
+    if (this.restoring) return;
     this.layout();
     const kept = this.list.filter(t => t.url && !t.private);
-    this.store.data.tabs = kept.map(t => ({ url: t.url, title: t.title }));
+    this.store.data.tabs = kept.map(t => ({ url: t.url, title: t.title, pinned: t.pinned, muted: t.muted }));
     this.store.data.active = Math.max(0, kept.indexOf(this.active));
     this.store.save();
     this.changed();
@@ -207,9 +256,10 @@ class Tabs {
   state() {
     return {
       active: this.active?.id,
-      tabs: this.list.map(({ id, url, title, page, private: hidden, favicon, loading, error, view, documentId }) => {
-        const nav = view && !view.webContents.isDestroyed() && view.webContents.navigationHistory;
-        return { id, url, title, page, private: hidden, favicon, loading, error, documentId, back: !!nav && nav.canGoBack(), forward: !!nav && nav.canGoForward() };
+      closed: this.active?.private ? [] : this.closed,
+      tabs: this.list.map(({ id, url, title, page, private: hidden, favicon, loading, error, view, documentId, pinned, muted, audible }) => {
+        const nav = id === this.active?.id && view && !view.webContents.isDestroyed() && view.webContents.navigationHistory;
+        return { id, url, title, page, private: hidden, favicon, loading, error, documentId, pinned, muted, audible, back: !!nav && nav.canGoBack(), forward: !!nav && nav.canGoForward() };
       }),
     };
   }

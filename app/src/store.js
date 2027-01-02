@@ -37,7 +37,16 @@ class File {
 }
 
 const words = text => String(text).toLowerCase().split(/\s+/).filter(Boolean);
-const matches = (entry, wanted) => wanted.every(w => `${entry.url} ${entry.title}`.toLowerCase().includes(w));
+const searchable = new WeakMap();
+function matches(entry, wanted) {
+  if (!wanted.length) return true;
+  let row = searchable.get(entry);
+  if (!row || row.url !== entry.url || row.title !== entry.title) {
+    row = { url: entry.url, title: entry.title, text: `${entry.url} ${entry.title}`.toLowerCase() };
+    searchable.set(entry, row);
+  }
+  return wanted.every(w => row.text.includes(w));
+}
 
 class Store extends File {
   constructor(folder) {
@@ -69,7 +78,14 @@ class Store extends File {
     if (entry) { entry.title = title; this.save(); }
   }
 
-  searchHistory(text) { return this.data.history.filter(h => matches(h, words(text))).slice(0, 300); }
+  searchHistory(text) {
+    const wanted = words(text), results = [];
+    for (const entry of this.data.history) {
+      if (matches(entry, wanted)) results.push(entry);
+      if (results.length === 300) break;
+    }
+    return results;
+  }
 
   forget(url) { this.data.history = this.data.history.filter(h => h.url !== url); this.save(); }
 
@@ -103,9 +119,14 @@ class Store extends File {
 
   suggest(text) {
     const wanted = words(text), seen = new Set();
-    return [...this.data.bookmarks, ...this.data.history]
-      .filter(e => matches(e, wanted) && !seen.has(e.url) && seen.add(e.url))
-      .slice(0, 8).map(({ url, title }) => ({ url, title }));
+    const results = [];
+    for (const group of [this.data.bookmarks, this.data.history]) for (const entry of group) {
+      if (seen.has(entry.url) || !matches(entry, wanted)) continue;
+      seen.add(entry.url);
+      results.push({ url: entry.url, title: entry.title });
+      if (results.length === 8) return results;
+    }
+    return results;
   }
 }
 

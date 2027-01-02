@@ -18,6 +18,7 @@ function menus({ window, tabs, store, commands, focusUi, ui, clearData }) {
   };
 
   const NEW_TAB = item('New Tab', 'CmdOrCtrl+T', () => commands.newTab());
+  const SEARCH_TABS = item('Search Tabs', 'CmdOrCtrl+Shift+A', () => focusUi('shelf'));
   const NEW_PRIVATE = item('New Private Tab', 'CmdOrCtrl+Shift+N', () => commands.newTab(true));
   const HISTORY = item('Show History', MAC ? 'CmdOrCtrl+Y' : 'Ctrl+H', () => commands.openPage('history'));
   const BOOKMARKS = item('Show Bookmarks', MAC ? 'Alt+Cmd+B' : 'Ctrl+Shift+O', () => commands.openPage('bookmarks'));
@@ -52,6 +53,10 @@ function menus({ window, tabs, store, commands, focusUi, ui, clearData }) {
       { label: 'History', submenu: [item('Back', 'CmdOrCtrl+[', () => commands.back()), item('Forward', 'CmdOrCtrl+]', () => commands.forward()), line, HISTORY] },
       { label: 'Bookmarks', submenu: [item('Add or Remove Bookmark', 'CmdOrCtrl+D', () => commands.bookmark()), BOOKMARKS] },
       { label: 'Tabs', submenu: [
+        SEARCH_TABS,
+        item('Pin or Unpin Tab', 'CmdOrCtrl+Shift+P', () => commands.pin(active().id)),
+        item('Mute or Unmute Tab', 'CmdOrCtrl+Shift+M', () => commands.mute(active().id)),
+        line,
         item('Next Tab', 'Ctrl+Tab', () => step(1)),
         item('Previous Tab', 'Ctrl+Shift+Tab', () => step(-1)),
         ...Array.from({ length: 9 }, (_, n) => item(n === 8 ? 'Last Tab' : `Tab ${n + 1}`, `CmdOrCtrl+${n + 1}`, () => {
@@ -67,19 +72,21 @@ function menus({ window, tabs, store, commands, focusUi, ui, clearData }) {
     ]));
   }
 
-  const main = () => open([NEW_TAB, NEW_PRIVATE, line, BOOKMARKS, HISTORY, line, FIND, PRINT, line, CLEAR, SETTINGS]);
+  const main = () => open([NEW_TAB, NEW_PRIVATE, SEARCH_TABS, line, BOOKMARKS, HISTORY, line, FIND, PRINT, line, CLEAR, SETTINGS]);
 
   function tab(t) {
     const { list } = tabs();
     const close = others => { for (const x of others) tabs().close(x); };
     open([
       item('New Tab', '', () => commands.newTab()),
+      item(t.pinned ? 'Unpin Tab' : 'Pin Tab', '', () => commands.pin(t.id)),
+      item(t.muted ? 'Unmute Tab' : 'Mute Tab', '', () => commands.mute(t.id)),
       { ...item('Duplicate Tab', '', () => tabs().open({ url: t.url, opener: t })), enabled: !!t.url },
       { ...item('Reload', '', () => t.view?.webContents.reload()), enabled: !!t.view },
       line,
       item('Close Tab', '', () => tabs().close(t)),
-      { ...item('Close Other Tabs', '', () => close(list.filter(x => x !== t))), enabled: list.length > 1 },
-      { ...item('Close Tabs to the Right', '', () => close(list.slice(list.indexOf(t) + 1))), enabled: list.at(-1) !== t },
+      { ...item('Close Other Tabs', '', () => close(list.filter(x => x !== t && !x.pinned && x.private === t.private))), enabled: list.length > 1 },
+      { ...item('Close Tabs to the Right', '', () => close(list.slice(list.indexOf(t) + 1).filter(x => !x.pinned && x.private === t.private))), enabled: list.at(-1) !== t },
     ]);
   }
 
