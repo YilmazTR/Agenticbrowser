@@ -10,6 +10,22 @@ A desktop web browser with an AI assistant that runs on your own computer, throu
 
 ## What it does
 
+### Faster browsing in 1.3
+
+These features are available in the [1.3 pre-release](https://github.com/YilmazTR/Agenticbrowser/releases/tag/v1.3.0-beta.1).
+
+**Tab sidebar** (Cmd+Shift+A or Ctrl+Shift+A) lets you search by title or URL, pin a page, mute a tab, or reopen a recently closed page. Private tabs stay out of the recently closed list.
+
+![Tab sidebar with Istanbul pinned, Ankara muted, Antalya active, and Cappadocia available to reopen](docs/tab-sidebar.png)
+
+**Find in Page** (Cmd+F or Ctrl+F) highlights matches and shows your position in the results. Press Enter to move forward or Shift+Enter to go back. Turn on **Match case** to distinguish “May” from “may”.
+
+![Find in Page highlighting Istanbul with a count of 1 of 582, Match case, Previous, and Next controls](docs/find-in-page.png)
+
+Pages shown: [Antalya](https://en.wikipedia.org/wiki/Antalya) and [Istanbul](https://en.wikipedia.org/wiki/Istanbul) by Wikipedia contributors ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Images have their own credits on Wikipedia.
+
+### Ask about a page
+
 **Ask.** Read one page, compare selected tabs, use all loaded tabs (up to eight), or choose No page. On long pages the assistant picks relevant passages. “Read the whole page” processes up to 12 sections of extracted text and reports when the page exceeds this limit.
 
 ### Compare specific pages in 1.2
@@ -34,7 +50,7 @@ The list omits URL queries and fragments, so it may not identify a unique page. 
 ![Settings in dark mode](docs/settings-dark.png)
 
 ## Install
-There is no ready-made download yet ([why](ROADMAP.md#easy-to-install)), so you make the app on your own computer. You need:
+The [1.3 test installer for Apple silicon Macs](https://github.com/YilmazTR/Agenticbrowser/releases/tag/v1.3.0-beta.1) is unsigned and not notarized by Apple. To build the app from source instead, you need:
 
 - [Node.js](https://nodejs.org) 22.12 or newer
 - [Ollama](https://ollama.com) with a model, such as `ollama pull gemma4:26b` (24 GB of memory) or `ollama pull qwen3:8b` (less memory)
