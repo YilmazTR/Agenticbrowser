@@ -10,7 +10,16 @@ A desktop web browser with an AI assistant that runs on your own computer, throu
 
 ## What it does
 
-**Ask.** Get answers about the page you are on, or about all your open tabs at once. On long pages it picks the parts that fit your question, and can read the whole page when you ask.
+**Ask.** Read one page, compare selected tabs, use all loaded tabs (up to eight), or choose No page. On long pages the assistant picks relevant passages. “Read the whole page” processes up to 12 sections of extracted text and reports when the page exceeds this limit.
+
+### Compare specific pages in 1.2
+
+1. Open the articles you want to compare. Start a new chat if you do not want earlier answers included.
+2. In **Ask**, switch **This page** to **Choose tabs**. Check up to eight pages. A page that navigates or reloads must be selected again.
+3. Ask a question such as “Where do these authors disagree? Name each article and flag missing evidence.”
+4. Expand **Page context** to check titles, addresses and how much extracted text was selected. Copy the list or save the chat as Markdown. This is a record of inputs, not a fact check or a citation for each claim.
+
+The list omits URL queries and fragments, so it may not identify a unique page. Page titles, paths and model answers can still contain sensitive information. Choosing tabs controls newly read pages, not earlier messages or text you explicitly quote.
 
 **Do a task.** The assistant opens pages, clicks and types for you. It shows each step and waits for your approval. "Allow all simple steps" covers links, back, filling fields and lists on the same site; buttons and sending forms always ask.
 
@@ -18,14 +27,14 @@ A desktop web browser with an AI assistant that runs on your own computer, throu
 
 **Shortcuts.** Save requests you use often and run them by typing `/`.
 
-**Conversations** are kept on your computer, so you can reopen, continue, copy, save or delete them. You can turn this off.
+**Conversations** are kept on your computer, so you can search questions, answers and page titles, reopen, continue, copy, save or delete them. You can turn saving off. Switching between private and ordinary tabs stops any active task and clears the assistant panel, including unsent drafts. Saved ordinary chats remain available outside private mode.
 
 **A full browser.** Tabs, private tabs, search from the address bar, searchable history, bookmarks with import and export, downloads, find in page, zoom and dark mode.
 
 ![Settings in dark mode](docs/settings-dark.png)
 
 ## Install
-There is no ready-made download yet ([why](ROADMAP.md#12-easy-to-install)), so you make the app on your own computer. You need:
+There is no ready-made download yet ([why](ROADMAP.md#easy-to-install)), so you make the app on your own computer. You need:
 
 - [Node.js](https://nodejs.org) 22.12 or newer
 - [Ollama](https://ollama.com) with a model, such as `ollama pull gemma4:26b` (24 GB of memory) or `ollama pull qwen3:8b` (less memory)

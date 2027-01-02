@@ -121,7 +121,16 @@ class Chats extends File {
   get(id) { return this.data.chats.find(c => c.id === id); }
   remove(id) { this.data.chats = this.data.chats.filter(c => c.id !== id); this.save(); }
   clear() { this.data.chats = []; this.flush(); }
-  list() { return this.data.chats.map(({ id, title, time }) => ({ id, title, time })); }
+  list(query = '') {
+    const terms = words(query);
+    return this.data.chats.filter(chat => {
+      if (!terms.length) return true;
+      const content = [chat.title, ...chat.items.map(item => item.type === 'sources'
+        ? item.pages.map(p => p.title + ' ' + p.address).join(' ')
+        : item.text)].join(' ').toLowerCase();
+      return terms.every(term => content.includes(term));
+    }).map(({ id, title, time }) => ({ id, title, time }));
+  }
 }
 
 module.exports = { Store, Chats };

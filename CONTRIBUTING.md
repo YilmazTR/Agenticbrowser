@@ -21,6 +21,10 @@ The tests open the real app with scripted model replies. Add one for anything yo
     npm run package -- --testable
     APP_PATH="path/to/the/packaged/program" npm test
 
+Optional live smoke test (macOS/Linux): start Ollama, substitute an installed local model name and run only this test from app/. It compares two checked local fixtures while a third is open.
+
+    LIVE_MODEL=gemma4-agy:26b node --test --test-name-pattern="local model comparison" test/app.test.js
+
 ## Where things are
 
 | File in `app/src` | What it does |

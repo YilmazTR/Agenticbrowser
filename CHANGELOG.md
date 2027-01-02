@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Ask about selected tabs without reading every open page. Reloads and navigations invalidate the selection.
+- Inspect page inputs and sampled text coverage, copy the list, and retain it in saved chats and Markdown exports.
+- Search conversations by question, answer, page title or address.
+- Switching privacy modes stops the current task and clears chat, draft, quote and selections. Private mode cannot reopen the ordinary chat list.
+- A long-page follow-up now checks the original document before reading.
+
 ## 1.1.0
 
 ### Added

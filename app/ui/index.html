@@ -90,10 +90,14 @@
       <span><button id="show-chats" class="icon" title="Conversations" aria-pressed="false"><svg><use href="#clock"/></svg></button>
       <button id="new-chat" class="text">New chat</button></span></div>
     <div id="setup" hidden></div>
-    <div id="chats" hidden></div>
+    <div id="chats" hidden>
+      <input type="search" id="chat-search" aria-label="Search conversations" placeholder="Search chats and pages">
+      <div id="chat-results"></div>
+    </div>
     <div id="chat" aria-live="polite"></div>
     <div id="shortcuts" role="listbox" aria-label="Shortcuts" hidden></div>
     <form id="composer">
+      <fieldset id="sources" hidden><legend>Choose up to 8 loaded tabs</legend><div id="choices"></div></fieldset>
       <div id="quote" hidden><span></span><button type="button" class="icon" title="Remove"><svg><use href="#x"/></svg></button></div>
       <textarea id="prompt" rows="2" aria-label="Message"></textarea>
       <div id="composer-row">
@@ -101,7 +105,7 @@
           <label><input type="radio" name="mode" value="ask" checked><span>Ask</span></label>
           <label><input type="radio" name="mode" value="do"><span>Do a task</span></label>
         </div>
-        <select id="scope" aria-label="What to read"><option value="page">This page</option><option value="tabs">All open tabs</option><option value="none">No page</option></select>
+        <select id="scope" aria-label="What to read"><option value="page">This page</option><option value="selected">Choose tabs</option><option value="tabs">All open tabs</option><option value="none">No page</option></select>
         <button id="send-button" class="main icon" title="Send"><svg><use href="#send"/></svg></button>
       </div>
     </form>

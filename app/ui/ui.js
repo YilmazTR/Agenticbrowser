@@ -59,6 +59,8 @@ function places(title, list) {
 
 function render() {
   const tab = current();
+  $('show-chats').hidden = !!tab.private;
+  updateChoices();
   renderTabs();
   document.body.classList.toggle('full', !navigator.userAgent.includes('Mac') || full);
   document.body.classList.toggle('private', !!tab.private);
@@ -263,7 +265,7 @@ const shortcuts = () => [...state.shortcuts.map(s => ({ ...s, label: s.text })),
 
 function run(shortcut) {
   setMode(shortcut.mode);
-  send(shortcut.text, { scope: shortcut.scope || 'page' });
+  send(shortcut.text, { scope: $('scope').value === 'selected' ? 'selected' : shortcut.scope || 'page' });
 }
 
 function welcome() {
@@ -274,10 +276,31 @@ function welcome() {
 }
 
 const mode = () => document.querySelector('[name=mode]:checked').value;
+const selected = new Set();
+let choiceKey = '';
+function updateChoices() {
+  const choices = state.tabs.filter(t => t.documentId && t.url && !t.loading && !t.error && t.private === current().private);
+  for (const id of selected) if (!choices.some(t => t.documentId === id)) selected.delete(id);
+  $('sources').hidden = mode() !== 'ask' || $('scope').value !== 'selected';
+  const key = JSON.stringify([choices.map(t => [t.documentId, t.title]), [...selected]]);
+  if (choiceKey === key) return;
+  choiceKey = key;
+  const rows = choices.map(t => {
+    const input = make('input', { type: 'checkbox', checked: selected.has(t.documentId), disabled: selected.size >= 8 && !selected.has(t.documentId) });
+    input.onchange = () => {
+      if (input.checked) selected.add(t.documentId); else selected.delete(t.documentId);
+      for (const box of $('choices').querySelectorAll('input')) box.disabled = selected.size >= 8 && !box.checked;
+    };
+    return make('label', { title: t.url }, input, make('span', { textContent: (t.title || host(t.url)) + ' · ' + host(t.url) }));
+  });
+  $('choices').replaceChildren(...(rows.length ? rows : ['Open a web page to select it here.']));
+}
 function setMode(value) {
   document.querySelector(`[name=mode][value=${value}]`).checked = true;
   $('prompt').placeholder = value === 'do' ? 'For example: find the opening hours of Halifax Central Library' : $('scope').value === 'tabs' ? 'Ask about your open tabs' : $('scope').value === 'none' ? 'Ask anything' : 'Ask anything about this page';
   $('scope').hidden = value === 'do';
+  if ($('scope').value === 'selected' && value === 'ask') $('prompt').placeholder = 'Ask about the checked tabs';
+  updateChoices();
 }
 $('scope').onchange = () => setMode(mode());
 $('modes').onchange = () => setMode(mode());
@@ -295,12 +318,18 @@ function send(text, options = {}) {
   if (!ready) return checkModels();
   showChats(false);
   chat.querySelector('.empty')?.remove();
-  call('chat', mode(), quote ? `${text}\n\nAbout this text from the page:\n"${quote}"` : text, { scope: $('scope').value, ...options });
+  call('chat', mode(), quote ? `${text}\n\nAbout this text from the page:\n"${quote}"` : text, { scope: $('scope').value, documents: [...selected], ...options });
   setQuote('');
 }
 $('composer').onsubmit = e => {
   e.preventDefault();
   if (busy) return call('stop');
+  if (!$('sources').hidden && !selected.size) {
+    $('prompt').setCustomValidity('Choose at least one loaded tab.');
+    $('prompt').reportValidity();
+    $('prompt').setCustomValidity('');
+    return;
+  }
   const text = $('prompt').value;
   if (text.trim() && ready) $('prompt').value = '';
   send(text);
@@ -349,17 +378,20 @@ async function showChats(open) {
   $('chats').hidden = !open;
   chat.hidden = open;
   $('show-chats').setAttribute('aria-pressed', open);
-  if (!open) return;
-  const list = await call('chats');
-  $('chats').replaceChildren(...(list.length ? list.map(c => make('div', { className: 'entry' },
+  if (!open) { $('chat-search').value = ''; $('chat-results').replaceChildren(); return; }
+  const query = $('chat-search').value;
+  const list = await call('chats', query);
+  if ($('chats').hidden || query !== $('chat-search').value || current().private) return;
+  $('chat-results').replaceChildren(...(list.length ? list.map(c => make('div', { className: 'entry' },
     make('button', { className: 'place', title: c.title, onclick: async () => { const items = await call('openChat', c.id); if (items) { showChats(false); replay(items); } } },
       make('b', { textContent: c.title }), make('span', { textContent: new Date(c.time).toLocaleDateString() })),
     button('Save', () => call('exportChat', c.id), { className: 'text', title: 'Save as a file' }),
     removeButton('Delete conversation', async () => {
       if (await call('removeChat', c.id)) { answer = null; welcome(); }
       showChats(true);
-    }))) : [make('p', { className: 'hint', textContent: state.settings.keepChats ? 'Your conversations will be listed here.' : 'Saving conversations is turned off in Settings.' })]));
+    }))) : [make('p', { className: 'hint', textContent: query ? 'No matching conversations.' : state.settings.keepChats ? 'Your conversations will be listed here.' : 'Saving conversations is turned off in Settings.' })]));
 }
+$('chat-search').oninput = () => showChats(true);
 $('show-chats').onclick = () => showChats($('chats').hidden);
 
 function replay(items) {
@@ -395,8 +427,24 @@ function onChat(event) {
   switch (event.type) {
     case 'start': busy = true; answer = null; answerText = ''; break;
     case 'you': add(make('div', { className: 'you', textContent: event.text })); chat.scrollTop = chat.scrollHeight; break;
+    case 'sources': {
+      const pages = event.pages;
+      const list = make('details', { className: 'context' },
+        make('summary', { textContent: 'Page context · ' + pages.length + (pages.length === 1 ? ' page' : ' pages') }),
+        ...pages.map(p => make('div', {}, make('b', { textContent: p.title }), make('small', { textContent: p.coverage + ' · ' + p.address }))));
+      const copy = button('Copy page list', () => {
+        call('copy', pages.map(p => p.title + ' · ' + p.address + ' (' + p.coverage + ')').join('\n'));
+        copy.textContent = 'Copied';
+      }, { className: 'text' });
+      list.append(copy);
+      add(list);
+      break;
+    }
     case 'offer-whole': {
-      const offer = button('Read the whole page', () => { if (!busy) { offer.remove(); setMode('ask'); send(event.text, { scope: 'page', whole: true }); } }, { className: 'offer', title: 'Slower: reads every part before answering' });
+      const offer = button('Read the whole page', () => { if (!busy) {
+        if (current().documentId !== event.expected) { offer.textContent = 'Return to the original page or ask again'; return; }
+        offer.remove(); setMode('ask'); send(event.text, { scope: 'page', whole: true, expected: event.expected });
+      } }, { className: 'offer', title: 'Slower: reads up to 12 parts before answering' });
       finish();
       add(offer);
       break;
@@ -453,6 +501,11 @@ $('model').onchange = e => call('settings', { model: e.target.value });
 window.addEventListener('focus', () => { if (!ready && !$('setup').querySelector('button:disabled')) checkModels(); });
 
 window.browser.on((name, data) => {
+  if (name === 'boundary') {
+    selected.clear(); choiceKey = ''; $('scope').value = 'page'; setMode('ask');
+    $('prompt').value = ''; setQuote(''); renderShortcuts();
+    answer = null; answerText = ''; showChats(false); welcome();
+  }
   if (name === 'state') { state = data; render(); }
   if (name === 'chat') onChat(data);
   if (name === 'full') { full = data; render(); }

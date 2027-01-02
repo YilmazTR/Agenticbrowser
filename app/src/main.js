@@ -126,8 +126,8 @@ const COMMANDS = {
   stop: () => assistant.stop(),
   reset: () => assistant.reset(),
   approve: (id, yes, always) => assistant.reply(id, yes, always),
-  chats: () => chats.list(),
-  openChat: id => assistant.open(id),
+  chats: query => active().private ? [] : chats.list(query),
+  openChat: id => active().private ? null : assistant.open(id),
   removeChat: id => assistant.remove(id),
   exportChat: id => {
     const chat = chats.get(id);
@@ -177,6 +177,7 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   tabs = new Tabs({ window, store, changed: pushState, menu: menu.page, closedLast: () => tabs.open(), privateDone: () => web.clear(web.PRIVATE).catch(console.error) });
   assistant = new Assistant({ tabs, store, chats, home: () => SEARCH[store.data.settings.search].home, send: event => ui('chat', event) });
+  tabs.onPrivacyChange = () => { assistant.reset(); ui('boundary'); };
   const saved = store.data.settings.startup === 'restore' ? [...store.data.tabs] : [], current = store.data.active;
   saved.forEach(t => tabs.open({ ...t, activate: false }));
   if (tabs.list.length) tabs.show(tabs.list[current] || tabs.list[0]); else tabs.open();
