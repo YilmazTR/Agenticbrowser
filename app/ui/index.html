@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: http: data:">
+<title>Agentic Browser</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="back" viewBox="0 0 20 20"><path d="M12 4 6 10l6 6"/></symbol>
+  <symbol id="forward" viewBox="0 0 20 20"><path d="m8 4 6 6-6 6"/></symbol>
+  <symbol id="reload" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3v3.5h-3.5"/></symbol>
+  <symbol id="x" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+  <symbol id="plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+  <symbol id="star" viewBox="0 0 20 20"><path d="m10 3 2.1 4.5 4.9.6-3.6 3.4.9 4.9L10 14l-4.3 2.4.9-4.9L3 8.1l4.9-.6z"/></symbol>
+  <symbol id="panel" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM12 4v12"/></symbol>
+  <symbol id="send" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></symbol>
+  <symbol id="stop" viewBox="0 0 20 20"><path d="M6 6h8v8H6z" fill="currentColor"/></symbol>
+</svg>
+
+<header>
+  <div id="strip"><div id="tabs" role="tablist" aria-label="Tabs"></div>
+    <button id="new-tab" class="icon" title="New tab"><svg><use href="#plus"/></svg></button></div>
+  <div id="toolbar">
+    <button id="go-back" class="icon" title="Back"><svg><use href="#back"/></svg></button>
+    <button id="go-forward" class="icon" title="Forward"><svg><use href="#forward"/></svg></button>
+    <button id="go-reload" class="icon" title="Reload"><svg><use href="#reload"/></svg></button>
+    <form id="address-form"><input id="address" list="suggestions" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
+      <datalist id="suggestions"></datalist>
+      <button type="button" id="star-button" class="icon" title="Bookmark this page"><svg><use href="#star"/></svg></button></form>
+    <button id="toggle" class="text" title="Show or hide the assistant"><svg><use href="#panel"/></svg>Assistant</button>
+  </div>
+  <form id="find" hidden><input id="find-text" aria-label="Find in page" placeholder="Find in page">
+    <button class="text">Next</button><button type="button" id="find-close" class="icon" title="Close"><svg><use href="#x"/></svg></button></form>
+  <div id="downloads" hidden></div>
+</header>
+
+<main>
+  <section id="page">
+    <div id="home" hidden>
+      <h1>Where to?</h1>
+      <form id="home-form"><input id="home-text" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off"></form>
+      <div id="home-lists"></div>
+    </div>
+    <div id="failed" hidden><h1>This page didn’t open</h1><p id="failed-text"></p><button id="retry" class="main">Try again</button></div>
+  </section>
+  <aside id="assistant" aria-label="Assistant">
+    <div id="assistant-top"><select id="model" aria-label="AI model"></select>
+      <button id="new-chat" class="text">New chat</button></div>
+    <div id="setup" hidden></div>
+    <div id="chat" aria-live="polite"></div>
+    <form id="composer">
+      <div id="quote" hidden><span></span><button type="button" class="icon" title="Remove"><svg><use href="#x"/></svg></button></div>
+      <textarea id="prompt" rows="2" aria-label="Message"></textarea>
+      <div id="composer-row">
+        <div id="modes" role="radiogroup" aria-label="What the assistant should do">
+          <label><input type="radio" name="mode" value="ask" checked><span>Ask</span></label>
+          <label><input type="radio" name="mode" value="do"><span>Do a task</span></label>
+        </div>
+        <button id="send-button" class="main icon" title="Send"><svg><use href="#send"/></svg></button>
+      </div>
+    </form>
+    <footer><label>Search with <select id="search"><option value="brave">Brave Search</option><option value="startpage">Startpage</option><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></label><span>AI runs on this computer</span></footer>
+  </aside>
+</main>
+<script src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "agentic-browser",
+  "productName": "Agentic Browser",
+  "version": "1.0.0",
+  "description": "A desktop web browser with an assistant that runs on your own computer.",
+  "main": "src/main.js",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "package": "node build/package.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.3",
+    "playwright-core": "^1.66.1"
+  }
+}
