@@ -8,6 +8,11 @@ const { split, pick } = require('./reading');
 const READ = 24000; // characters of page text the model can take in for one question
 const MAX_PARTS = 12; // most parts read when going through a whole page
 const MAX_TABS = 8;
+function source(view, share = 1) {
+  const url = new URL(view.url);
+  return { title: view.title.slice(0, 180), address: url.origin + url.pathname,
+    coverage: share === 1 ? 'Full text' : Math.max(1, Math.floor(100 * share)) + '% sampled' };
+}
 const KEPT = ['you', 'answer', 'step', 'note', 'error'];
 
 const SYSTEM = `You are the assistant inside a web browser. Answer in the language of the question, clearly and briefly.
@@ -63,6 +68,7 @@ class Assistant {
       if (last?.type === 'answer' && last.open) last.text += event.text; else chat.items.push({ type: 'answer', text: event.text, open: true });
     } else {
       if (last?.open) delete last.open;
+      if (event.type === 'sources') chat.items.push(event);
       if (KEPT.includes(event.type)) {
         const { type, text, state, why } = event;
         chat.items.push({ type, text, ...(state && { state }), ...(state === 'failed' && { why }) });
@@ -102,8 +108,9 @@ class Assistant {
   }
 
   /** scope: 'page', 'tabs' (all open tabs) or 'none'. whole: read all of a long page, however long it takes. */
-  async start(mode, text, { scope = 'page', whole = false } = {}) {
+  async start(mode, text, { scope = 'page', whole = false, documents, expected } = {}) {
     if (this.busy) return;
+    const tab = this.tabs.active, original = tab.documentId;
     const job = this.job = new AbortController(), { chat } = this, { signal } = job;
     const emit = event => this.emit(chat, event);
     if (this.tabs.active.private) { // nothing about a private tab is written down, including what was said before
@@ -116,11 +123,14 @@ class Assistant {
     emit({ type: 'you', text });
     this.save(chat);
     try {
+      if (whole && (!expected || expected !== original)) throw new agent.TaskError('Return to the original page and ask again.');
       const names = await ollama.models();
+      signal.throwIfAborted();
+      if (tab !== this.tabs.active || original !== tab.documentId) throw new agent.TaskError('The active page changed. Please ask again.');
       const model = ollama.choose(names, this.store.data.settings.model);
       if (!model) throw new ollama.ModelError('No AI model is installed yet.');
       if (mode === 'do') await this.task({ text, model, signal, emit });
-      else await this.ask({ text, model, signal, emit, before, scope, whole });
+      else await this.ask({ text, model, signal, emit, before, scope, whole, documents });
     } catch (error) {
       if (signal.aborted) emit({ type: 'note', text: 'Stopped.' });
       else {
@@ -138,17 +148,20 @@ class Assistant {
     }
   }
 
-  async ask({ text, model, signal, emit, before, scope, whole }) {
+  async ask({ text, model, signal, emit, before, scope, whole, documents }) {
     let context = '', partial = false;
-    if (scope === 'tabs') context = await this.readTabs(text, emit);
+    const original = this.tabs.active.documentId;
+    if (scope === 'tabs' || scope === 'selected') context = await this.readTabs(text, emit, signal, scope === 'selected' ? documents ?? [] : null);
     else if (scope === 'page') {
       const tab = this.tabs.active;
       if (tab.url && !tab.error) {
         emit({ type: 'status', text: 'Reading the page' });
         const { view } = await read(tab), page = readable(view.text);
+        if (original !== tab.documentId || tab.loading) throw new agent.TaskError('Page changed or still loading. Please ask again.');
         if (whole && page.length > READ) context = await this.notes({ text, view, page, model, signal, emit });
         else {
           const { text: shown, share } = pick(page, text, READ);
+          emit({ type: 'sources', pages: [source(view, share)] });
           partial = share < 1;
           if (partial) emit({ type: 'note', text: `This page is long, so I read about ${Math.max(1, Math.round(100 * share))}% of it, choosing the parts that best fit your question.` });
           context = wrap(view, shown);
@@ -162,28 +175,39 @@ class Assistant {
       onText: piece => emit({ type: 'text', text: piece }),
     });
     if (!answer.trim()) throw new ollama.ModelError('The model gave an empty answer. Try again or choose another model.');
-    if (partial) emit({ type: 'offer-whole', text });
+    if (partial) emit({ type: 'offer-whole', text, expected: original });
   }
 
   /** Read every open tab. Private and ordinary tabs are never mixed. */
-  async readTabs(question, emit) {
+  async readTabs(question, emit, signal, documents) {
     const same = this.tabs.list.filter(t => t.private === this.tabs.active.private && t.url && !t.error);
-    const open = same.filter(t => t.view).sort((a, b) => (b === this.tabs.active) - (a === this.tabs.active));
+    const open = same.filter(t => t.view && !t.loading && t.documentId && (!documents || documents.includes(t.documentId))).sort((a, b) => (b === this.tabs.active) - (a === this.tabs.active));
+    if (documents && (!Array.isArray(documents) || !documents.length || documents.length > MAX_TABS || documents.length !== open.length))
+      throw new agent.TaskError('Choose 1 to 8 loaded tabs. If a page changed, select it again.');
+    const ids = open.map(t => t.documentId);
     const views = [];
     for (const tab of open.slice(0, MAX_TABS)) {
+      signal.throwIfAborted();
+      const id = ids[open.indexOf(tab)];
+      const changed = () => tab.loading || tab.documentId !== id || !this.tabs.list.includes(tab);
+      if (changed()) throw new agent.TaskError('A tab changed. Please ask again.');
       emit({ type: 'status', text: `Reading tab ${views.length + 1} of ${Math.min(open.length, MAX_TABS)}` });
-      try { views.push((await read(tab)).view); } catch (error) { if (!(error instanceof agent.AgentError)) throw error; }
+      try { views.push((await read(tab)).view); } catch (error) { if (documents || !(error instanceof agent.AgentError)) throw error; }
+      if (changed()) throw new agent.TaskError('A tab changed. Please ask again.');
     }
     if (!views.length) throw new agent.TaskError('There are no open pages to read.');
     const room = Math.floor(READ / views.length);
-    const skipped = same.length - views.length;
+    const skipped = documents ? 0 : same.length - views.length;
     emit({ type: 'note', text: `I read ${views.length} open ${views.length === 1 ? 'tab' : 'tabs'}.${skipped ? ` ${skipped} not read: tabs must be loaded first, and I read at most ${MAX_TABS}.` : ''}` });
-    return views.map((view, n) => wrap(view, pick(readable(view.text), question, room).text, `PAGE ${n + 1}`)).join('\n\n');
+    const passages = views.map(view => pick(readable(view.text), question, room));
+    emit({ type: 'sources', pages: views.map((v, i) => source(v, passages[i].share)) });
+    return views.map((view, n) => wrap(view, passages[n].text, `PAGE ${n + 1}`)).join('\n\n');
   }
 
   /** Go through a long page part by part, keeping notes, so that nothing is skipped. */
   async notes({ text, view, page, model, signal, emit }) {
     const all = split(page, READ), parts = all.slice(0, MAX_PARTS), notes = [];
+    emit({ type: 'sources', pages: [source(view, parts.join('').length / page.length)] });
     if (all.length > parts.length) emit({ type: 'note', text: `This page is very long, so I am reading the first ${Math.round(100 * MAX_PARTS / all.length)}% of it.` });
     for (const [n, part] of parts.entries()) {
       signal.throwIfAborted();
@@ -229,7 +253,8 @@ class Assistant {
 
 /** A conversation as a readable Markdown file. */
 function toMarkdown(chat) {
-  const body = chat.items.map(({ type, text, why }) => {
+  const body = chat.items.map(({ type, text, why, pages }) => {
+    if (type === 'sources') return 'Page context:\n' + pages.map(p => '- ' + p.address + ' (' + p.coverage + ')').join('\n');
     if (type === 'you') return `## ${text}`;
     if (type === 'answer') return text;
     return `> ${type === 'step' ? 'Step: ' : ''}${text}${why ? ` (${why})` : ''}`;

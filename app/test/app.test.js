@@ -8,6 +8,9 @@ const path = require('node:path');
 const { _electron } = require('playwright-core');
 
 const PAGES = {
+  '/north': '<title>North Hall</title><p>North Hall has 42 seats.</p>',
+  '/south': '<title>South Hall</title><p>South Hall has 67 seats.</p>',
+  '/east': '<title>East Hall</title><p>East Hall has 99 seats.</p>',
   '/': `<title>Shop</title><h1>Shop</h1><input type=password aria-label=Secret value=hunter2>
     <form action=/found><input name=q aria-label=Search></form><button onclick="o.textContent='trusted '+event.isTrusted">Go</button><p id=o></p>
     <a href=/two>Two</a> <a href=/two target=_blank>New tab</a>`,
@@ -56,7 +59,7 @@ async function launch() {
   app = await _electron.launch({
     executablePath: process.env.APP_PATH || require('electron'),
     args: [...(process.env.APP_PATH ? [] : [path.join(__dirname, '..')]), `--user-data-dir=${folder}`, ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    env: { ...process.env, AGENTIC_OLLAMA_URL: base },
+    env: { ...process.env, AGENTIC_OLLAMA_URL: process.env.LIVE_MODEL ? 'http://127.0.0.1:11434' : base },
   });
   const isUi = page => page.url().endsWith('/ui/index.html'); // restored tabs can appear first
   await app.firstWindow();
@@ -104,6 +107,26 @@ test.after(async () => {
   server.closeAllConnections();
   server.close();
   fs.rmSync(folder, { recursive: true, force: true });
+});
+
+if (process.env.LIVE_MODEL) test('local model comparison', { timeout: 150000 }, async () => {
+  await ui.selectOption('#model', process.env.LIVE_MODEL);
+  await open('/north', 'North Hall');
+  await ui.click('#new-tab');
+  await open('/south', 'South Hall');
+  await ui.click('#new-tab');
+  await open('/east', 'East Hall');
+  await ui.selectOption('#scope', 'selected');
+  for (const name of ['North Hall', 'South Hall']) await ui.getByRole('checkbox', { name }).check();
+  await ui.fill('#prompt', 'List each hall and its seating capacity in digits. Which is larger?');
+  await ui.press('#prompt', 'Enter');
+  await ui.waitForFunction(() => !busy && document.querySelector('.answer, .error'), null, { timeout: 120000 });
+  const result = await ui.innerText('#chat');
+  console.log(result);
+  assert.match(result, /42/);
+  assert.match(result, /67/);
+  assert.doesNotMatch(result, /99|East Hall/);
+  assert.equal(await ui.locator('.context div').count(), 2);
 });
 
 test('browsing: open, go back and forward, and explain failures', async () => {
@@ -265,6 +288,45 @@ test('questions about all open tabs', async () => {
   assert.doesNotMatch(prompts[0], /hunter2/);
 });
 
+test('selected context excludes unchecked tabs and keeps a redacted page list on replay', async () => {
+  await open('/two?secret=not-for-export#anchor', 'Two');
+  await ui.selectOption('#scope', 'selected');
+  await ui.locator('#choices input').last().check();
+  await task(['selected reply'], 'Allow', 'ask');
+  assert.match(prompts[0], /code 4711/);
+  assert.doesNotMatch(prompts[0], /TITLE: Shop/);
+  await ui.click('#new-chat');
+  await ui.click('#show-chats');
+  await ui.fill('#chat-search', 'not-for-export');
+  await until(() => document.querySelector('#chat-results').textContent.includes('No matching'));
+  await ui.fill('#chat-search', 'TWO selected reply');
+  await until(() => document.querySelectorAll('#chats .entry').length === 1);
+  await ui.locator('#chats .place').first().click();
+  await ui.click('.context summary');
+  const context = await ui.innerText('.context');
+  assert.match(context, /Full text/);
+  assert.doesNotMatch(context, /secret|anchor|Shop/);
+  await open('/form', 'Form');
+  await until(() => !document.querySelector('#choices input:checked'));
+  await ui.fill('#prompt', 'keep this draft');
+  await ui.press('#prompt', 'Enter');
+  assert.equal(await ui.inputValue('#prompt'), 'keep this draft');
+  await ui.fill('#prompt', '');
+  await ui.selectOption('#scope', 'page');
+});
+
+test('reading again cannot silently switch to a new document', async () => {
+  await open('/longer', 'Longer');
+  await task(['sample'], 'Allow', 'ask');
+  const id = await ui.evaluate(() => current().documentId);
+  await open('/two', 'Two');
+  await ui.click('.offer');
+  assert.match(await chatText(), /original page/);
+  await command('chat', 'ask', 'read it', { whole: true, expected: id });
+  await until(() => !busy && document.querySelector('.error'));
+  assert.equal(prompts.length, 1);
+});
+
 test('conversations are kept, continued and deleted', async () => {
   await open('/two', 'Two');
   await task(['first answer'], 'Allow', 'ask');
@@ -307,8 +369,9 @@ test('settings, history and bookmarks pages', async () => {
   assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark');
   await ui.selectOption('[data-setting=theme]', 'system');
 
+  await open('/two?history-check', 'Two');
   await command('openPage', 'history');
-  await ui.fill('#history-text', 'two');
+  await ui.fill('#history-text', 'history-check');
   await until(() => document.querySelectorAll('#history-list .entry').length === 1);
   await ui.getByTitle('Delete from history').click();
   await until(() => document.querySelector('#history-list').textContent.includes('Nothing'));
@@ -331,11 +394,22 @@ test('settings, history and bookmarks pages', async () => {
 
 test('private tabs leave no trace', async () => {
   await open('/two', 'Two');
+  await task(['normal reply'], 'Allow', 'ask');
+  const previous = (await command('chats'))[0].id;
+  const normalId = await ui.evaluate(() => current().documentId);
+  await ui.fill('#prompt', 'unfinished normal draft');
   const normal = app.windows().find(p => p.url() === base + '/two');
   await normal.evaluate(() => { document.cookie = 'who=normal'; });
   await command('newTab', true);
   await until(() => current().private && document.body.classList.contains('private'));
+  assert.equal(await ui.inputValue('#prompt'), '');
+  assert.doesNotMatch(await chatText(), /normal reply/);
+  assert.deepEqual(await command('chats'), []);
+  assert.equal(await command('openChat', previous), null);
   await open('/form', 'Form');
+  await command('chat', 'ask', 'wrong scope', { scope: 'selected', documents: [normalId] });
+  await until(() => !busy && document.querySelector('.error'));
+  assert.match(await chatText(), /Choose 1 to 8/);
   const page = app.windows().filter(p => p.url() === base + '/form').at(-1);
   assert.equal(await page.evaluate(() => document.cookie), '');
   await page.evaluate(() => { document.cookie = 'who=secret'; });
@@ -343,6 +417,8 @@ test('private tabs leave no trace', async () => {
   const id = await ui.evaluate(() => state.active);
   await command('close', id);
   await until(i => !state.tabs.some(t => t.id === i), id);
+  assert.doesNotMatch(await chatText(), /hidden answer/);
+  assert.ok((await command('chats')).some(c => c.id === previous));
   await ui.click('#new-chat');
   await new Promise(done => setTimeout(done, 900)); // saving happens shortly after a change
   const saved = ['browser-data.json', 'conversations.json'].map(f => fs.readFileSync(path.join(folder, f), 'utf8'));

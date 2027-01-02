@@ -1,5 +1,6 @@
 // The browser's tabs. Each page runs in its own locked-down view.
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { WebContentsView, shell, dialog } = require('electron');
 const { isWeb } = require('./address');
 const { NORMAL, PRIVATE } = require('./web');
@@ -66,12 +67,14 @@ class Tabs {
       tab.favicon = '';
     });
     wc.on('did-navigate', (_e, url) => {
+      tab.documentId = randomUUID();
       tab.title = '';
       sync();
       if (isWeb(url) && !tab.private) this.store.visit(url, '');
     });
     wc.on('did-navigate-in-page', (_e, url, main) => {
       if (!main) return;
+      tab.documentId = randomUUID();
       sync();
       if (isWeb(url) && !tab.private) this.store.visit(url, tab.title);
     });
@@ -143,6 +146,7 @@ class Tabs {
   }
 
   show(tab) {
+    if (this.active && this.active.private !== tab.private) this.onPrivacyChange?.();
     this.active = tab;
     if (!tab.view && tab.url) this.go(tab, tab.url);
     this.layout();
@@ -203,9 +207,9 @@ class Tabs {
   state() {
     return {
       active: this.active?.id,
-      tabs: this.list.map(({ id, url, title, page, private: hidden, favicon, loading, error, view }) => {
+      tabs: this.list.map(({ id, url, title, page, private: hidden, favicon, loading, error, view, documentId }) => {
         const nav = view && !view.webContents.isDestroyed() && view.webContents.navigationHistory;
-        return { id, url, title, page, private: hidden, favicon, loading, error, back: !!nav && nav.canGoBack(), forward: !!nav && nav.canGoForward() };
+        return { id, url, title, page, private: hidden, favicon, loading, error, documentId, back: !!nav && nav.canGoBack(), forward: !!nav && nav.canGoForward() };
       }),
     };
   }

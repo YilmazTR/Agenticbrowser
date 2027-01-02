@@ -21,9 +21,15 @@ What has been done and what comes next. Dates are left out on purpose: items mov
 - [x] **Safety:** the packaged app cannot be started as a debugging or Node.js tool, and loads only its own packaged code
 - [x] **Project:** roadmap, changelog, contribution and security guides, issue forms
 
+### 1.2 Research and privacy
+- [x] Select up to eight loaded pages for a question and reject stale selections.
+- [x] Display page context and coverage, with copy and Markdown export.
+- [x] Search saved conversations by question, answer or source.
+- [x] Separate private and normal assistant sessions. Bind long reads to the original document.
+
 ## Planned
 
-### 1.2 Easy to install
+### Easy to install
 - [ ] Signed and notarized Mac download (needs a paid Apple Developer account)
 - [ ] Windows and Linux installers
 - [ ] Automatic updates (needs signed downloads first)
