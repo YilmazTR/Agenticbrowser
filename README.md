@@ -17,7 +17,14 @@ Open the left sidebar with **Cmd+Shift+A** (Ctrl+Shift+A on Windows and Linux). 
 - **Pin** a page to list it first in the sidebar and protect it from “Close Other Tabs” and “Close Tabs to the Right”. You can still close it directly.
 - **Mute** an individual tab. Both pin and mute settings follow ordinary web tabs when restoring the last session.
 - **Recently closed** lists the last 20 ordinary pages closed in this session. Pick one to reopen it. Private pages never enter this list.
-- **Find in Page** shows a live count. Press Enter for the next result or Shift+Enter for the previous one. Turn on Match case to distinguish “May” from “may”.
+
+![Tab sidebar with Istanbul pinned, Ankara muted, Antalya active, and Cappadocia available to reopen](docs/tab-sidebar.png)
+
+**Find in Page** (Cmd+F or Ctrl+F) highlights matches and shows your position in the results. Press Enter to move forward or Shift+Enter to go back. Turn on **Match case** to distinguish “May” from “may”.
+
+![Find in Page highlighting Istanbul with a count of 1 of 582, Match case, Previous, and Next controls](docs/find-in-page.png)
+
+Pages shown: [Antalya](https://en.wikipedia.org/wiki/Antalya) and [Istanbul](https://en.wikipedia.org/wiki/Istanbul) by Wikipedia contributors ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Images have their own credits on Wikipedia.
 
 The tab strip reuses unchanged controls, background tabs restore in a batch, and address suggestions stop at eight unique results. Run `node build/bench.js` from `app/` to measure local search work and simulated view calls, not network speed.
 
