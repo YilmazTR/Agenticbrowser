@@ -1,4 +1,6 @@
 // The assistant's loop: look at the page, ask the model for one action, get approval, act.
+const { split } = require('./reading');
+
 const PART = 6000; // characters of page outline shown to the model at once
 const MAX_STEPS = 25;
 const ACTIONS = ['goto', 'click', 'type', 'select', 'scroll', 'back', 'wait', 'done'];
@@ -128,18 +130,6 @@ function isRoutine(action, item, url) {
     (action.action === 'click' && item.kind === 'link' && sameSite(item.href));
 }
 
-function split(text) {
-  const parts = [];
-  while (text.length > PART) {
-    let cut = text.lastIndexOf('\n', PART);
-    if (cut < PART / 2) cut = text.lastIndexOf(' ', PART);
-    if (cut < PART / 2) cut = PART;
-    parts.push(text.slice(0, cut));
-    text = text.slice(cut);
-  }
-  return [...parts, text];
-}
-
 /**
  * Carry out a task. Returns {answer, unseen}: unseen lists numbers in the answer that no visited page showed.
  * page: {look(), act(action, item), scroll(fraction)}; ask(messages, schema) returns the model's reply;
@@ -163,7 +153,7 @@ async function run({ task, page, ask, approve, report, signal, maxSteps = MAX_ST
         : before.text !== view.text ? ' => the page changed' : ' => nothing visible changed';
       before = null;
     }
-    const parts = split(view.text);
+    const parts = split(view.text, PART);
     part = Math.min(part, parts.length - 1);
     const shown = new Set([...parts[part].matchAll(/\[(\d+)\]/g)].map(m => Number(m[1])));
     for (const n of numbers(`${parts[part].replace(/\[\d+\] /g, '')} ${view.title} ${view.url}`)) figures.add(n);
@@ -245,4 +235,4 @@ Step ${step} of ${maxSteps}. TASK: ${task}`;
   throw new TaskError(`I stopped after ${maxSteps} steps without finishing. Try a smaller task, or a stronger model.`);
 }
 
-module.exports = { AgentError, TaskError, run, parseAction, schemaFor, check, describe, isRoutine, split, clean };
+module.exports = { AgentError, TaskError, run, parseAction, schemaFor, check, describe, isRoutine, clean };

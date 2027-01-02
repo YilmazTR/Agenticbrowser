@@ -1,0 +1,27 @@
+# Changelog
+
+## 1.1.0
+
+### Added
+- Settings page: search engine, startup, appearance, downloads, saved conversations
+- History page with search, and deletion of single entries
+- Bookmarks page with search, rename, and import and export in the format other browsers use
+- Private tabs, kept apart from normal tabs and never saved
+- Saved conversations that can be reopened, continued, copied and deleted
+- Shortcuts: save a request and run it by typing `/`
+- Questions about all open tabs at once
+- "Read the whole page" for long pages
+- "Not secure" label, and full menus for the app, tabs and pages
+- Automated checks on macOS, Windows and Linux
+
+### Changed
+- On long pages the assistant reads the passages that fit the question, instead of only the beginning
+- The search engine choice moved from the assistant panel to Settings
+- The command-line version moved to `cli/`
+
+### Security
+- The packaged app can no longer be started as a Node.js or debugging tool, and loads only its packaged code
+
+## 1.0.0
+- First desktop app: a browser with an assistant that uses local models through Ollama
+- The command-line version was repaired: it asks for approval, keeps to allowed sites and has tests

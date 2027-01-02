@@ -21,6 +21,7 @@ const PAGES = {
   '/framed': '<button onclick="this.textContent=\'framed pressed\'">Framed</button>',
   '/cover': `<title>Cover</title><button onclick="o.textContent='bought'">Buy</button><p id=o></p>
     <div role=dialog id=d style="position:fixed;inset:0;background:#fff">Cookies <button onclick="d.remove()">Accept</button></div>`,
+  '/longer': '<title>Longer</title>' + '<p>Filler words in a line.</p>'.repeat(1300) + '<p>The secret word is marmalade.</p>',
   '/long': '<title>Long</title>' + '<p>Filler words in a line.</p>'.repeat(600) + '<p>The secret word is marmalade.</p>',
 };
 let app, ui, base, script = [], prompts = [], requests = [], folder;
@@ -54,7 +55,7 @@ const server = http.createServer(async (req, res) => {
 async function launch() {
   app = await _electron.launch({
     executablePath: process.env.APP_PATH || require('electron'),
-    args: [...(process.env.APP_PATH ? [] : [path.join(__dirname, '..')]), `--user-data-dir=${folder}`],
+    args: [...(process.env.APP_PATH ? [] : [path.join(__dirname, '..')]), `--user-data-dir=${folder}`, ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : [])],
     env: { ...process.env, AGENTIC_OLLAMA_URL: base },
   });
   const isUi = page => page.url().endsWith('/ui/index.html'); // restored tabs can appear first
@@ -70,6 +71,7 @@ const open = async (where, title) => {
   await ui.press('#address', 'Enter');
   if (title) await until(t => current().title === t && !current().loading, title);
 };
+const command = (...args) => ui.evaluate(a => window.browser.call(...a), args);
 const chatText = () => ui.innerText('#chat');
 
 /** Give the assistant a task with scripted replies, answering each approval with the given button. */
@@ -238,6 +240,125 @@ test('tasks: stop works while thinking and while asking', async () => {
     await until(() => !busy);
     assert.match(await chatText(), /Stopped/);
   }
+});
+
+test('a whole long page can be read on request', async () => {
+  await open('/longer', 'Longer');
+  await task(['short answer'], 'Allow', 'ask');
+  assert.match(await chatText(), /This page is long, so I read about/);
+  script = ['note one', 'note two', 'full answer']; prompts = [];
+  await ui.getByRole('button', { name: 'Read the whole page' }).click();
+  await until(() => !busy && document.querySelector('#chat').textContent.includes('full answer'));
+  assert.ok(prompts.slice(0, -1).some(p => p.includes('marmalade')));
+  assert.match(prompts.at(-1), /Notes on part 2: note two/);
+});
+
+test('questions about all open tabs', async () => {
+  await open('/', 'Shop');
+  await ui.click('#new-tab');
+  await open('/two', 'Two');
+  await ui.selectOption('#scope', 'tabs');
+  await task(['both'], 'Allow', 'ask');
+  await ui.selectOption('#scope', 'page');
+  assert.match(prompts[0], /PAGE 1 [\s\S]*code 4711/);
+  assert.match(prompts[0], /TITLE: Shop/);
+  assert.doesNotMatch(prompts[0], /hunter2/);
+});
+
+test('conversations are kept, continued and deleted', async () => {
+  await open('/two', 'Two');
+  await task(['first answer'], 'Allow', 'ask');
+  await ui.click('#new-chat');
+  await ui.click('#show-chats');
+  await ui.locator('#chats .place').first().click();
+  await until(() => document.querySelector('.answer')?.textContent === 'first answer');
+  script = ['second answer']; requests = [];
+  await ui.fill('#prompt', 'and then?');
+  await ui.press('#prompt', 'Enter');
+  await until(() => !busy && document.querySelectorAll('.answer').length === 2);
+  assert.ok(requests[0].messages.some(m => m.role === 'assistant' && m.content === 'first answer'));
+  await ui.click('#show-chats');
+  const before = await ui.locator('#chats .entry').count();
+  await ui.getByTitle('Delete conversation').first().click();
+  await until(n => document.querySelectorAll('#chats .entry').length === n, before - 1);
+  await ui.click('#show-chats');
+  assert.ok(await ui.isVisible('.empty'));
+});
+
+test('shortcuts: add one, run it with the keyboard', async () => {
+  await command('openPage', 'settings');
+  await ui.fill('#shortcut-name', 'prices');
+  await ui.fill('#shortcut-text', 'List every price');
+  await ui.getByRole('button', { name: 'Add shortcut' }).click();
+  await until(() => state.shortcuts.length === 1);
+  await open('/two', 'Two');
+  script = ['none']; prompts = [];
+  await ui.click('#new-chat');
+  await ui.locator('#prompt').pressSequentially('/pri');
+  await ui.press('#prompt', 'Enter');
+  await until(() => !busy && document.querySelector('.answer'));
+  assert.match(prompts[0], /QUESTION: List every price/);
+});
+
+test('settings, history and bookmarks pages', async () => {
+  await command('openPage', 'settings');
+  await ui.selectOption('[data-setting=theme]', 'dark');
+  await until(() => matchMedia('(prefers-color-scheme: dark)').matches || state.settings.theme === 'dark');
+  assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark');
+  await ui.selectOption('[data-setting=theme]', 'system');
+
+  await command('openPage', 'history');
+  await ui.fill('#history-text', 'two');
+  await until(() => document.querySelectorAll('#history-list .entry').length === 1);
+  await ui.getByTitle('Delete from history').click();
+  await until(() => document.querySelector('#history-list').textContent.includes('Nothing'));
+
+  const file = path.join(folder, 'import.html');
+  fs.writeFileSync(file, '<DT><A HREF="https://example.com/">Example</A><DT><A HREF="javascript:1">Bad</A>');
+  await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, file);
+  await command('openPage', 'bookmarks');
+  await ui.click('#import');
+  await until(() => document.querySelector('#bookmark-result').textContent === 'Added 1.');
+  await ui.fill('#bookmark-text', 'example');
+  await ui.getByRole('button', { name: 'Rename' }).click();
+  await ui.getByLabel('Bookmark name').fill('Renamed');
+  await ui.getByLabel('Bookmark name').press('Enter');
+  await until(() => state.bookmarks.some(b => b.title === 'Renamed'));
+  await ui.fill('#bookmark-text', 'renamed');
+  await ui.getByTitle('Delete bookmark').click();
+  await until(() => state.bookmarks.length === 1);
+});
+
+test('private tabs leave no trace', async () => {
+  await open('/two', 'Two');
+  const normal = app.windows().find(p => p.url() === base + '/two');
+  await normal.evaluate(() => { document.cookie = 'who=normal'; });
+  await command('newTab', true);
+  await until(() => current().private && document.body.classList.contains('private'));
+  await open('/form', 'Form');
+  const page = app.windows().filter(p => p.url() === base + '/form').at(-1);
+  assert.equal(await page.evaluate(() => document.cookie), '');
+  await page.evaluate(() => { document.cookie = 'who=secret'; });
+  await task(['hidden answer'], 'Allow', 'ask');
+  const id = await ui.evaluate(() => state.active);
+  await command('close', id);
+  await until(i => !state.tabs.some(t => t.id === i), id);
+  await ui.click('#new-chat');
+  await new Promise(done => setTimeout(done, 900)); // saving happens shortly after a change
+  const saved = ['browser-data.json', 'conversations.json'].map(f => fs.readFileSync(path.join(folder, f), 'utf8'));
+  assert.doesNotMatch(saved[1], /hidden answer/);
+  const entry = JSON.parse(saved[0]).tabs.some(t => t.url.endsWith('/form') && t.private);
+  assert.equal(entry, false);
+  assert.deepEqual(await app.evaluate(({ session }) => session.fromPartition('private').cookies.get({})), []);
+});
+
+test('clearing browsing data', async () => {
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
+  await command('clearData');
+  assert.deepEqual(await command('history', ''), []);
+  assert.deepEqual(await command('chats'), []);
+  assert.deepEqual(await app.evaluate(({ session }) => session.fromPartition('persist:web').cookies.get({})), []);
+  assert.equal(await ui.evaluate(() => state.bookmarks.length), 1);
 });
 
 test('tabs, bookmarks and settings survive a restart', async () => {

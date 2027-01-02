@@ -1,0 +1,15 @@
+name: Problem
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened?, description: What you did, what you expected and what you saw. Leave out private information. }
+    validations: { required: true }
+  - type: input
+    attributes: { label: App version, description: At the bottom of Settings }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Computer and system, placeholder: MacBook Air M3, macOS 15 }
+    validations: { required: true }
+  - type: input
+    attributes: { label: AI model, description: If it is about the assistant, placeholder: gemma4:26b }

@@ -15,6 +15,9 @@
   <symbol id="plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
   <symbol id="star" viewBox="0 0 20 20"><path d="m10 3 2.1 4.5 4.9.6-3.6 3.4.9 4.9L10 14l-4.3 2.4.9-4.9L3 8.1l4.9-.6z"/></symbol>
   <symbol id="panel" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM12 4v12"/></symbol>
+  <symbol id="menu" viewBox="0 0 20 20"><path d="M4 6h12M4 10h12M4 14h12"/></symbol>
+  <symbol id="clock" viewBox="0 0 20 20"><path d="M10 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M10 6.5V10l2.5 1.5"/></symbol>
+  <symbol id="private" viewBox="0 0 20 20"><path d="M3 9.5h14M6 9.5l1-5h6l1 5M6.5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4M13.5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4M8.5 13.5h3"/></symbol>
   <symbol id="send" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></symbol>
   <symbol id="stop" viewBox="0 0 20 20"><path d="M6 6h8v8H6z" fill="currentColor"/></symbol>
 </svg>
@@ -26,10 +29,11 @@
     <button id="go-back" class="icon" title="Back"><svg><use href="#back"/></svg></button>
     <button id="go-forward" class="icon" title="Forward"><svg><use href="#forward"/></svg></button>
     <button id="go-reload" class="icon" title="Reload"><svg><use href="#reload"/></svg></button>
-    <form id="address-form"><input id="address" list="suggestions" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
+    <form id="address-form"><span id="site" hidden></span><input id="address" list="suggestions" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
       <datalist id="suggestions"></datalist>
       <button type="button" id="star-button" class="icon" title="Bookmark this page"><svg><use href="#star"/></svg></button></form>
     <button id="toggle" class="text" title="Show or hide the assistant"><svg><use href="#panel"/></svg>Assistant</button>
+    <button id="menu-button" class="icon" title="Menu"><svg><use href="#menu"/></svg></button>
   </div>
   <form id="find" hidden><input id="find-text" aria-label="Find in page" placeholder="Find in page">
     <button class="text">Next</button><button type="button" id="find-close" class="icon" title="Close"><svg><use href="#x"/></svg></button></form>
@@ -39,17 +43,56 @@
 <main>
   <section id="page">
     <div id="home" hidden>
-      <h1>Where to?</h1>
+      <h1 id="home-title">Where to?</h1>
+      <p id="private-note" hidden>Pages you open here stay out of your history. Cookies and site data are deleted when you close your last private tab, and the assistant doesn’t save the conversation. Websites and your network can still see your visit.</p>
       <form id="home-form"><input id="home-text" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off"></form>
       <div id="home-lists"></div>
+    </div>
+    <div id="settings" class="builtin" hidden>
+      <h1>Settings</h1>
+      <h2>Browsing</h2>
+      <label class="row"><span>Search with</span><select data-setting="search"><option value="brave">Brave Search</option><option value="startpage">Startpage</option><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
+      <label class="row"><span>When the browser starts</span><select data-setting="startup"><option value="restore">Open my last tabs</option><option value="new">Open a new tab</option></select></label>
+      <label class="row"><span>Appearance</span><select data-setting="theme"><option value="system">Same as this computer</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label class="row"><span>Ask where to save each download</span><input type="checkbox" data-setting="askSave"></label>
+      <h2>Assistant</h2>
+      <p class="hint">The assistant uses AI models on this computer only. Choose a model at the top of the assistant panel.</p>
+      <label class="row"><span>Save conversations on this computer</span><input type="checkbox" data-setting="keepChats"></label>
+      <h2>Shortcuts</h2>
+      <p class="hint">Save requests you use often. Type / in the assistant to run one.</p>
+      <div id="shortcut-list"></div>
+      <form id="shortcut-form">
+        <input id="shortcut-name" aria-label="Shortcut name" placeholder="Name" maxlength="30" required>
+        <select id="shortcut-mode" aria-label="What it does"><option value="ask">Ask</option><option value="do">Do a task</option></select>
+        <textarea id="shortcut-text" rows="2" aria-label="Request" placeholder="What the assistant should do" maxlength="2000" required></textarea>
+        <button class="main">Add shortcut</button>
+      </form>
+      <h2>Your data</h2>
+      <div class="actions"><button id="clear-data">Clear browsing data…</button></div>
+      <p class="hint" id="version"></p>
+    </div>
+    <div id="history" class="builtin" hidden>
+      <h1>History</h1>
+      <input id="history-text" type="search" aria-label="Search history" placeholder="Search history">
+      <div id="history-list"></div>
+    </div>
+    <div id="bookmarks" class="builtin" hidden>
+      <h1>Bookmarks</h1>
+      <div class="actions"><button id="import">Import from a file…</button><button id="export">Export to a file…</button></div>
+      <p class="hint" id="bookmark-result" role="status"></p>
+      <input id="bookmark-text" type="search" aria-label="Search bookmarks" placeholder="Search bookmarks">
+      <div id="bookmark-list"></div>
     </div>
     <div id="failed" hidden><h1>This page didn’t open</h1><p id="failed-text"></p><button id="retry" class="main">Try again</button></div>
   </section>
   <aside id="assistant" aria-label="Assistant">
     <div id="assistant-top"><select id="model" aria-label="AI model"></select>
-      <button id="new-chat" class="text">New chat</button></div>
+      <span><button id="show-chats" class="icon" title="Conversations" aria-pressed="false"><svg><use href="#clock"/></svg></button>
+      <button id="new-chat" class="text">New chat</button></span></div>
     <div id="setup" hidden></div>
+    <div id="chats" hidden></div>
     <div id="chat" aria-live="polite"></div>
+    <div id="shortcuts" role="listbox" aria-label="Shortcuts" hidden></div>
     <form id="composer">
       <div id="quote" hidden><span></span><button type="button" class="icon" title="Remove"><svg><use href="#x"/></svg></button></div>
       <textarea id="prompt" rows="2" aria-label="Message"></textarea>
@@ -58,10 +101,11 @@
           <label><input type="radio" name="mode" value="ask" checked><span>Ask</span></label>
           <label><input type="radio" name="mode" value="do"><span>Do a task</span></label>
         </div>
+        <select id="scope" aria-label="What to read"><option value="page">This page</option><option value="tabs">All open tabs</option><option value="none">No page</option></select>
         <button id="send-button" class="main icon" title="Send"><svg><use href="#send"/></svg></button>
       </div>
     </form>
-    <footer><label>Search with <select id="search"><option value="brave">Brave Search</option><option value="startpage">Startpage</option><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></label><span>AI runs on this computer</span></footer>
+    <footer>AI runs on this computer and can make mistakes</footer>
   </aside>
 </main>
 <script src="ui.js"></script>

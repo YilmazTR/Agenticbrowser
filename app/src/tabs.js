@@ -2,15 +2,17 @@
 const path = require('node:path');
 const { WebContentsView, shell, dialog } = require('electron');
 const { isWeb } = require('./address');
+const { NORMAL, PRIVATE } = require('./web');
 
 const PREFS = {
   preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, // the preload also reads embedded frames
-  sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true, partition: 'persist:web',
+  sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true,
 };
+const PAGES = { settings: 'Settings', history: 'History', bookmarks: 'Bookmarks' };
 
 class Tabs {
-  constructor({ window, store, changed, menu, closedLast }) {
-    Object.assign(this, { window, store, changed, menu, closedLast });
+  constructor({ window, store, changed, menu, closedLast, privateDone }) {
+    Object.assign(this, { window, store, changed, menu, closedLast, privateDone });
     this.list = [];
     this.active = null;
     this.closed = [];
@@ -21,8 +23,8 @@ class Tabs {
   get(id) { return this.list.find(t => t.id === id); }
 
   /** url may be empty for a new tab page. Background tabs load when first shown, unless load is set. */
-  open({ url = '', title = '', activate = true, load = activate, opener = null, options = null } = {}) {
-    const tab = { id: this.next++, url, title, favicon: '', loading: false, error: null, view: null, opener };
+  open({ url = '', title = '', activate = true, load = activate, opener = null, options = null, hidden = !!opener?.private } = {}) {
+    const tab = { id: this.next++, url, title, page: '', private: hidden, favicon: '', loading: false, error: null, view: null, opener };
     const at = opener ? this.list.indexOf(opener) + 1 : this.list.length;
     this.list.splice(at || this.list.length, 0, tab);
     if (options) this.attach(tab, options);
@@ -31,8 +33,18 @@ class Tabs {
     return tab;
   }
 
+  /** Show one of the browser's own pages, reusing its tab if it is already open. */
+  openPage(page) {
+    if (!Object.hasOwn(PAGES, page)) return;
+    const blank = this.active && !this.active.url && !this.active.page && !this.active.private;
+    const tab = this.list.find(t => t.page === page) || (blank ? this.active : this.open({ activate: false }));
+    Object.assign(tab, { page, title: PAGES[page] });
+    this.show(tab);
+  }
+
   attach(tab, options) {
-    const view = new WebContentsView(options ? { ...options, webPreferences: { ...options.webPreferences, ...PREFS } } : { webPreferences: PREFS });
+    const prefs = { ...PREFS, partition: tab.private ? PRIVATE : NORMAL };
+    const view = new WebContentsView(options ? { ...options, webPreferences: { ...options.webPreferences, ...prefs } } : { webPreferences: prefs });
     tab.view = view;
     view.setBackgroundColor('#ffffff');
     view.setVisible(false);
@@ -56,16 +68,16 @@ class Tabs {
     wc.on('did-navigate', (_e, url) => {
       tab.title = '';
       sync();
-      if (isWeb(url)) this.store.visit(url, '');
+      if (isWeb(url) && !tab.private) this.store.visit(url, '');
     });
     wc.on('did-navigate-in-page', (_e, url, main) => {
       if (!main) return;
       sync();
-      if (isWeb(url)) this.store.visit(url, tab.title);
+      if (isWeb(url) && !tab.private) this.store.visit(url, tab.title);
     });
     wc.on('page-title-updated', (_e, title) => {
       tab.title = title;
-      this.store.rename(wc.getURL(), title);
+      if (!tab.private) this.store.rename(wc.getURL(), title);
       this.update();
     });
     wc.on('page-favicon-updated', (_e, icons) => {
@@ -124,8 +136,8 @@ class Tabs {
   go(tab, url) {
     if (!isWeb(url)) return;
     if (!tab.view) this.attach(tab);
-    tab.url = url;
-    tab.error = null;
+    if (tab.page) tab.title = '';
+    Object.assign(tab, { url, page: '', error: null });
     tab.view.webContents.loadURL(url).catch(() => {}); // failures arrive through did-fail-load
     this.update();
   }
@@ -139,7 +151,7 @@ class Tabs {
   }
 
   close(tab) {
-    if (tab.url) this.closed.push({ url: tab.url, title: tab.title });
+    if (tab.url && !tab.private) this.closed.push({ url: tab.url, title: tab.title });
     this.remove(tab);
   }
 
@@ -152,6 +164,7 @@ class Tabs {
       this.window.contentView.removeChildView(tab.view);
       if (!tab.view.webContents?.isDestroyed()) tab.view.webContents?.close();
     }
+    if (tab.private && !this.list.some(t => t.private)) this.privateDone();
     if (!this.list.length) return this.closedLast();
     if (this.active === tab) {
       const next = (this.list.includes(tab.opener) && tab.opener) || this.list[Math.min(at, this.list.length - 1)];
@@ -180,8 +193,9 @@ class Tabs {
 
   update() {
     this.layout();
-    this.store.data.tabs = this.list.filter(t => t.url).map(t => ({ url: t.url, title: t.title }));
-    this.store.data.active = Math.max(0, this.list.filter(t => t.url).indexOf(this.active));
+    const kept = this.list.filter(t => t.url && !t.private);
+    this.store.data.tabs = kept.map(t => ({ url: t.url, title: t.title }));
+    this.store.data.active = Math.max(0, kept.indexOf(this.active));
     this.store.save();
     this.changed();
   }
@@ -189,9 +203,9 @@ class Tabs {
   state() {
     return {
       active: this.active?.id,
-      tabs: this.list.map(({ id, url, title, favicon, loading, error, view }) => {
+      tabs: this.list.map(({ id, url, title, page, private: hidden, favicon, loading, error, view }) => {
         const nav = view && !view.webContents.isDestroyed() && view.webContents.navigationHistory;
-        return { id, url, title, favicon, loading, error, back: !!nav && nav.canGoBack(), forward: !!nav && nav.canGoForward() };
+        return { id, url, title, page, private: hidden, favicon, loading, error, back: !!nav && nav.canGoBack(), forward: !!nav && nav.canGoForward() };
       }),
     };
   }

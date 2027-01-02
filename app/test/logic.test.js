@@ -1,8 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseAction, schemaFor, isRoutine, check, split, run } = require('../src/agent');
+const { parseAction, schemaFor, isRoutine, check, run } = require('../src/agent');
 const { toUrl } = require('../src/address');
 const ollama = require('../src/ollama');
+
+const { split, pick } = require('../src/reading');
+const bookmarks = require('../src/bookmarks');
+const { Store, Chats } = require('../src/store');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 test('address bar tells addresses from searches', () => {
   assert.equal(toUrl('example.com', 'google'), 'https://example.com/');
@@ -41,7 +48,7 @@ test('only harmless steps on the same site count as simple', () => {
 
 test('long pages are split without losing text', () => {
   const text = 'word '.repeat(5000) + 'x'.repeat(20000);
-  assert.equal(split(text).join(''), text);
+  assert.equal(split(text, 6000).join(''), text);
 });
 
 test('the assistant stops asking about the end of a page and questions invented numbers', async () => {
@@ -72,4 +79,51 @@ test('a step that does not help is not repeated, and a stuck task ends', async (
   }), /could not find a step/);
   assert.equal(clicks, 2);
   assert.equal(asked, 8);
+});
+
+test('long pages: the passages that fit the question are chosen, within the limit', () => {
+  const filler = Array.from({ length: 900 }, (_, n) => `Line ${n} says ordinary things about the weather and the town.`);
+  filler[700] = 'The library opens at nine on Saturdays.';
+  const page = filler.join('\n');
+  const found = pick(page, 'When does the library open on Saturday?', 12000);
+  assert.match(found.text, /opens at nine/);
+  assert.ok(found.text.length <= 12000 && found.share < 1);
+  const mixed = [...filler];
+  for (let n = 100; n < 400; n += 10) mixed[n] = 'The population and the cities nearby are compared here.';
+  for (let n = 800; n < 806; n++) mixed[n] = 'The climate is mild; this climate has wet winters.';
+  assert.match(pick(mixed.join('\n'), 'Compare the population and climate of these cities', 9000).text, /wet winters/);
+  const general = pick(page, 'Summarize', 12000).text;
+  assert.match(general, /Line 0 /);
+  assert.match(general, /Line 8\d\d /); // spread to the end, not only the start
+  assert.deepEqual(pick('short', 'x', 100), { text: 'short', share: 1 });
+});
+
+test('bookmark files can be written and read back', () => {
+  const list = [{ url: 'https://a.com/?x=1&y="2"', title: 'Çay <&> "tea"' }, { url: 'https://b.com/', title: 'B' }];
+  assert.deepEqual(bookmarks.parse(bookmarks.write(list)), list);
+  assert.deepEqual(bookmarks.parse('<DT><A ADD_DATE="1" HREF="https://c.com/" ICON="data:x">It&#39;s</A>'), [{ url: 'https://c.com/', title: "It's" }]);
+});
+
+test('saved data: bad values are ignored and damaged files do not stop the browser', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
+  const file = path.join(folder, 'browser-data.json');
+  fs.writeFileSync(file, JSON.stringify({ settings: { search: 'evil', theme: 'dark', sidebar: false, other: 1 }, bookmarks: {}, history: [] }));
+  const store = new Store(folder);
+  assert.deepEqual([store.data.settings.search, store.data.settings.theme, store.data.settings.sidebar, store.data.settings.other], ['brave', 'dark', false, undefined]);
+  assert.deepEqual(store.data.bookmarks, []);
+  assert.equal(store.addBookmarks([{ url: 'https://a.com/', title: 'A' }, { url: 'https://a.com/', title: 'A' }, { url: 'javascript:alert(1)', title: 'bad' }]), 1);
+  store.setShortcuts([{ name: '/my list', mode: 'x', text: ' hi ' }, { name: '', text: 'x' }]);
+  assert.deepEqual(store.data.shortcuts, [{ name: 'my-list', mode: 'ask', text: 'hi' }]);
+  clearTimeout(store.timer);
+  fs.writeFileSync(file, '{broken');
+  const again = new Store(folder);
+  clearTimeout(again.timer);
+  assert.equal(again.data.settings.search, 'brave');
+  assert.ok(fs.existsSync(file + '.damaged'));
+  const chats = new Chats(folder);
+  for (let n = 0; n < 210; n++) chats.put({ id: n, title: 't', time: n, items: [] });
+  clearTimeout(chats.timer);
+  assert.equal(chats.list().length, 200);
+  assert.equal(chats.list()[0].id, 209);
+  fs.rmSync(folder, { recursive: true });
 });

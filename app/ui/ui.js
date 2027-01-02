@@ -1,7 +1,7 @@
 /* The browser's interface. Page titles, addresses and model replies are untrusted, so they are only ever set as text. */
 const $ = id => document.getElementById(id);
 const call = window.browser.call;
-let state = { tabs: [], bookmarks: [], recent: [], downloads: [], settings: {} };
+let state = { tabs: [], bookmarks: [], recent: [], downloads: [], shortcuts: [], settings: {} };
 let busy = false, ready = false;
 
 function make(tag, props = {}, ...children) {
@@ -24,19 +24,21 @@ const host = url => { try { return new URL(url).host.replace(/^www\./, ''); } ca
 
 // ---------- tabs, toolbar and built-in pages ----------
 
-let shownTab, shownUrl, lastTabs = '', lastHome = '';
+let shownTab, shownUrl, lastTabs = '', lastHome = '', lastPage = '', full = false;
 
 function renderTabs() {
   const key = JSON.stringify([state.tabs, state.active, state.working]);
   if (key === lastTabs) return;
   lastTabs = key;
   $('tabs').replaceChildren(...state.tabs.map(t => {
-    const title = t.title || (t.url ? host(t.url) : 'New tab');
-    const picture = t.favicon && !t.loading ? make('img', { src: t.favicon, alt: '', onerror() { this.replaceWith(make('i', { className: 'dot' })); } }) : make('i', { className: 'dot' });
+    const title = t.title || (t.url ? host(t.url) : t.private ? 'Private tab' : 'New tab');
+    const picture = t.favicon && !t.loading ? make('img', { src: t.favicon, alt: '', onerror() { this.replaceWith(make('i', { className: 'dot' })); } })
+      : t.private && !t.loading ? icon('private') : make('i', { className: 'dot' });
     const close = make('button', { className: 'icon', title: 'Close tab', onclick: e => { e.stopPropagation(); call('close', t.id); } }, icon('x'));
     const tab = make('div', {
       className: `tab${t.loading ? ' loading' : ''}${t.id === state.working ? ' working' : ''}`, title, tabIndex: 0, draggable: true,
       onclick: () => call('show', t.id),
+      oncontextmenu: e => { e.preventDefault(); call('tabMenu', t.id); },
       onauxclick: e => { if (e.button === 1) call('close', t.id); },
       onkeydown: e => { if (e.target === tab && (e.key === 'Enter' || e.key === ' ')) call('show', t.id); },
       ondragstart: e => e.dataTransfer.setData('text/tab', t.id),
@@ -58,7 +60,8 @@ function places(title, list) {
 function render() {
   const tab = current();
   renderTabs();
-  document.body.classList.toggle('full', navigator.userAgent.includes('Mac') ? outerHeight === screen.height : true);
+  document.body.classList.toggle('full', !navigator.userAgent.includes('Mac') || full);
+  document.body.classList.toggle('private', !!tab.private);
   $('go-back').disabled = !tab.back;
   $('go-forward').disabled = !tab.forward;
   $('go-reload').disabled = !tab.url;
@@ -69,7 +72,16 @@ function render() {
   shownUrl = tab.url;
   $('star-button').disabled = !tab.url;
   $('star-button').classList.toggle('on', state.bookmarks.some(b => b.url === tab.url));
-  $('home').hidden = !!tab.url;
+  const insecure = /^http:/.test(tab.url || '') && !/^(localhost|127\.|\[::1\])/.test(host(tab.url));
+  $('site').hidden = !insecure && !tab.private;
+  $('site').className = insecure ? 'bad' : '';
+  $('site').textContent = insecure ? 'Not secure' : 'Private';
+  $('site').title = insecure ? 'This site does not encrypt what you send or receive.' : 'This tab is not added to your history.';
+  $('home').hidden = !!tab.url || !!tab.page;
+  $('home-title').textContent = tab.private ? 'Private tab' : 'Where to?';
+  $('private-note').hidden = !tab.private;
+  $('home-lists').hidden = !!tab.private;
+  renderPage(tab.url ? '' : tab.page || '');
   $('failed').hidden = !tab.error;
   if (tab.error) $('failed-text').textContent = `${host(tab.url)}: ${explain(tab.error)}`;
   const home = JSON.stringify([state.bookmarks, state.recent]);
@@ -80,7 +92,6 @@ function render() {
   $('page').classList.toggle('working', state.working === tab.id);
   $('assistant').hidden = !state.settings.sidebar;
   $('toggle').setAttribute('aria-pressed', !!state.settings.sidebar);
-  $('search').value = state.settings.search;
   $('downloads').hidden = !state.downloads.length;
   $('downloads').replaceChildren(...state.downloads.map(d => {
     const going = d.state === 'progressing';
@@ -113,7 +124,7 @@ $('go-reload').onclick = () => call(current().loading ? 'stopLoading' : 'reload'
 $('retry').onclick = () => call('reload');
 $('star-button').onclick = () => call('bookmark');
 $('toggle').onclick = () => call('settings', { sidebar: !state.settings.sidebar });
-$('search').onchange = e => call('settings', { search: e.target.value });
+$('menu-button').onclick = () => call('mainMenu');
 $('address').onfocus = e => e.target.select();
 $('address').oninput = async e => {
   const text = e.target.value;
@@ -129,6 +140,81 @@ $('find').onsubmit = e => { e.preventDefault(); const text = $('find-text').valu
 function closeFind() { $('find').hidden = true; found = ''; call('find', ''); call('focusPage'); }
 $('find-close').onclick = closeFind;
 $('find').onkeydown = e => { if (e.key === 'Escape') closeFind(); };
+
+// ---------- settings, history and bookmarks ----------
+
+const button = (text, onclick, props = {}) => make('button', { textContent: text, onclick, ...props });
+const removeButton = (title, onclick) => make('button', { className: 'icon', title, onclick }, icon('x'));
+
+function renderPage(name) {
+  for (const page of ['settings', 'history', 'bookmarks']) $(page).hidden = page !== name;
+  const key = name === 'settings' ? JSON.stringify([state.settings, state.shortcuts]) : name === 'bookmarks' ? JSON.stringify(state.bookmarks) : '';
+  if (lastPage === name + key) return;
+  const opened = !lastPage.startsWith(name) || !name;
+  lastPage = name + key;
+  if (name === 'settings') renderSettings();
+  if (name === 'bookmarks') { if (opened) { $('bookmark-text').value = ''; $('bookmark-result').textContent = ''; } renderBookmarks(); }
+  if (name === 'history' && opened) { $('history-text').value = ''; renderHistory(); }
+}
+
+function renderSettings() {
+  for (const el of document.querySelectorAll('[data-setting]')) el[el.type === 'checkbox' ? 'checked' : 'value'] = state.settings[el.dataset.setting];
+  $('version').textContent = `Agentic Browser ${state.version}`;
+  $('shortcut-list').replaceChildren(...state.shortcuts.map(s => make('div', { className: 'entry' },
+    make('div', {}, make('b', { textContent: '/' + s.name }), make('small', { textContent: `${s.mode === 'do' ? 'Task: ' : ''}${s.text}` })),
+    removeButton(`Delete /${s.name}`, () => call('shortcuts', state.shortcuts.filter(x => x !== s))))));
+}
+for (const el of document.querySelectorAll('[data-setting]'))
+  el.onchange = () => call('settings', { [el.dataset.setting]: el.type === 'checkbox' ? el.checked : el.value });
+$('shortcut-form').onsubmit = e => {
+  e.preventDefault();
+  const made = { name: $('shortcut-name').value, mode: $('shortcut-mode').value, text: $('shortcut-text').value };
+  call('shortcuts', [...state.shortcuts.filter(s => s.name !== made.name.trim()), made]);
+  e.target.reset();
+};
+$('clear-data').onclick = () => call('clearData');
+
+const day = time => new Date(time).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+async function renderHistory() {
+  const text = $('history-text').value, list = await call('history', text);
+  if (text !== $('history-text').value) return;
+  const out = [];
+  let last = '';
+  for (const h of list) {
+    if (day(h.time) !== last) out.push(make('h2', { textContent: last = day(h.time) }));
+    out.push(make('div', { className: 'entry' },
+      make('time', { textContent: new Date(h.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }),
+      make('button', { className: 'place', title: h.url, onclick: () => call('go', h.url) }, make('b', { textContent: h.title }), make('span', { textContent: host(h.url) })),
+      removeButton('Delete from history', async () => { await call('forget', h.url); renderHistory(); })));
+  }
+  $('history-list').replaceChildren(...(out.length ? out : [make('p', { className: 'hint', textContent: text ? 'Nothing in your history matches.' : 'Pages you visit will be listed here.' })]));
+}
+$('history-text').oninput = renderHistory;
+
+function renderBookmarks() {
+  const wanted = $('bookmark-text').value.toLowerCase();
+  const list = state.bookmarks.filter(b => `${b.title} ${b.url}`.toLowerCase().includes(wanted));
+  $('bookmark-list').replaceChildren(...(list.length ? list.map(b => {
+    const row = make('div', { className: 'entry' },
+      make('button', { className: 'place', title: b.url, onclick: () => call('go', b.url) }, make('b', { textContent: b.title }), make('span', { textContent: host(b.url) })),
+      button('Rename', () => {
+        const box = make('input', { value: b.title, onkeydown: e => { if (e.key === 'Enter') box.blur(); if (e.key === 'Escape') { box.value = b.title; box.blur(); } },
+          onblur: () => { if (box.value.trim() && box.value !== b.title) call('renameBookmark', b.url, box.value); else renderBookmarks(); } });
+        box.setAttribute('aria-label', 'Bookmark name');
+        row.replaceChildren(box);
+        box.select();
+      }, { className: 'text' }),
+      removeButton('Delete bookmark', () => call('removeBookmark', b.url)));
+    return row;
+  }) : [make('p', { className: 'hint', textContent: wanted ? 'No bookmarks match.' : 'Use the star in the address bar to keep a page here, or import bookmarks exported from another browser.' })]));
+}
+$('bookmark-text').oninput = renderBookmarks;
+$('import').onclick = async () => {
+  const r = await call('importBookmarks');
+  if (r.error) $('bookmark-result').textContent = r.error;
+  else if (r.added !== undefined) $('bookmark-result').textContent = `Added ${r.added}.${r.known ? ` ${r.known} were already here.` : ''}`;
+};
+$('export').onclick = async () => { const r = await call('exportBookmarks'); $('bookmark-result').textContent = r.error || (r.saved ? `Saved as ${r.saved}.` : ''); };
 
 // ---------- assistant ----------
 
@@ -167,19 +253,33 @@ function format(text) {
   return out;
 }
 
+const BUILT_IN = [
+  { name: 'summarize', label: 'Summarize this page', mode: 'ask', text: 'Summarize this page in a few short points.' },
+  { name: 'facts', label: 'List the key facts and figures', mode: 'ask', text: 'List the key facts and figures on this page.' },
+  { name: 'explain', label: 'Explain this page simply', mode: 'ask', text: 'Explain this page in simple words, as if to someone new to the subject.' },
+  { name: 'compare', label: 'Compare my open tabs', mode: 'ask', scope: 'tabs', text: 'Compare the open pages: what do they have in common, and how do they differ?' },
+];
+const shortcuts = () => [...state.shortcuts.map(s => ({ ...s, label: s.text })), ...BUILT_IN.filter(b => !state.shortcuts.some(s => s.name === b.name))];
+
+function run(shortcut) {
+  setMode(shortcut.mode);
+  send(shortcut.text, { scope: shortcut.scope || 'page' });
+}
+
 function welcome() {
-  const idea = (label, mode, text) => make('button', { textContent: label, onclick: () => { setMode(mode); if (text) send(text); else $('prompt').focus(); } });
-  chat.replaceChildren(make('div', { className: 'empty' }, 'Ask about the page you’re on, or give me a task to do in the browser. I check with you before I click or type.',
-    idea('Summarize this page', 'ask', 'Summarize this page in a few short points.'),
-    idea('List the key facts and figures', 'ask', 'List the key facts and figures on this page.'),
-    idea('Do a task for me', 'do')));
+  const idea = (label, onclick) => make('button', { textContent: label, onclick });
+  chat.replaceChildren(make('div', { className: 'empty' }, 'Ask about the page you’re on, or give me a task to do in the browser. I check with you before I click or type. Type / for shortcuts.',
+    ...BUILT_IN.filter(b => b.name !== 'explain').map(b => idea(b.label, () => run(b))),
+    idea('Do a task for me', () => { setMode('do'); $('prompt').focus(); })));
 }
 
 const mode = () => document.querySelector('[name=mode]:checked').value;
 function setMode(value) {
   document.querySelector(`[name=mode][value=${value}]`).checked = true;
-  $('prompt').placeholder = value === 'do' ? 'For example: find the opening hours of Halifax Central Library' : 'Ask anything about this page';
+  $('prompt').placeholder = value === 'do' ? 'For example: find the opening hours of Halifax Central Library' : $('scope').value === 'tabs' ? 'Ask about your open tabs' : $('scope').value === 'none' ? 'Ask anything' : 'Ask anything about this page';
+  $('scope').hidden = value === 'do';
 }
+$('scope').onchange = () => setMode(mode());
 $('modes').onchange = () => setMode(mode());
 
 function setQuote(text) {
@@ -189,14 +289,13 @@ function setQuote(text) {
 }
 $('quote').querySelector('button').onclick = () => setQuote('');
 
-function send(text) {
+function send(text, options = {}) {
   text = text.trim();
   if (!text || busy) return;
   if (!ready) return checkModels();
+  showChats(false);
   chat.querySelector('.empty')?.remove();
-  add(make('div', { className: 'you', textContent: text }));
-  chat.scrollTop = chat.scrollHeight;
-  call('chat', mode(), quote ? `${text}\n\nAbout this text from the page:\n"${quote}"` : text);
+  call('chat', mode(), quote ? `${text}\n\nAbout this text from the page:\n"${quote}"` : text, { scope: $('scope').value, ...options });
   setQuote('');
 }
 $('composer').onsubmit = e => {
@@ -207,9 +306,80 @@ $('composer').onsubmit = e => {
   send(text);
 };
 $('prompt').onkeydown = e => {
+  if (shortcutKey(e)) return;
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) $('composer').requestSubmit(); }
 };
-$('new-chat').onclick = () => { call('reset'); answer = null; welcome(); $('prompt').focus(); };
+$('new-chat').onclick = () => { call('reset'); answer = null; showChats(false); welcome(); $('prompt').focus(); };
+
+// Typing "/" lists the shortcuts; arrow keys choose, Enter runs.
+let options = [], picked = 0;
+function renderShortcuts() {
+  const typed = $('prompt').value.match(/^\/(\S*)$/);
+  options = typed ? shortcuts().filter(s => s.name.toLowerCase().startsWith(typed[1].toLowerCase())) : [];
+  picked = Math.min(picked, Math.max(0, options.length - 1));
+  $('shortcuts').hidden = !options.length;
+  $('shortcuts').replaceChildren(...options.map((s, n) => {
+    const row = make('button', { type: 'button', onclick: () => choose(s) }, make('b', { textContent: '/' + s.name }), make('span', { textContent: s.label }));
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', n === picked);
+    return row;
+  }));
+  $('shortcuts').children[picked]?.scrollIntoView({ block: 'nearest' });
+}
+function choose(shortcut) {
+  if (busy) return;
+  $('prompt').value = '';
+  renderShortcuts();
+  run(shortcut);
+}
+function shortcutKey(e) {
+  if (!options.length || e.isComposing) return false;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { picked = (picked + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length; renderShortcuts(); }
+  else if (e.key === 'Enter' || e.key === 'Tab') choose(options[picked]);
+  else if (e.key === 'Escape') { options = []; $('shortcuts').hidden = true; }
+  else return false;
+  e.preventDefault();
+  return true;
+}
+$('prompt').oninput = () => { picked = 0; renderShortcuts(); };
+
+// ---------- saved conversations ----------
+
+async function showChats(open) {
+  $('chats').hidden = !open;
+  chat.hidden = open;
+  $('show-chats').setAttribute('aria-pressed', open);
+  if (!open) return;
+  const list = await call('chats');
+  $('chats').replaceChildren(...(list.length ? list.map(c => make('div', { className: 'entry' },
+    make('button', { className: 'place', title: c.title, onclick: async () => { const items = await call('openChat', c.id); if (items) { showChats(false); replay(items); } } },
+      make('b', { textContent: c.title }), make('span', { textContent: new Date(c.time).toLocaleDateString() })),
+    button('Save', () => call('exportChat', c.id), { className: 'text', title: 'Save as a file' }),
+    removeButton('Delete conversation', async () => {
+      if (await call('removeChat', c.id)) { answer = null; welcome(); }
+      showChats(true);
+    }))) : [make('p', { className: 'hint', textContent: state.settings.keepChats ? 'Your conversations will be listed here.' : 'Saving conversations is turned off in Settings.' })]));
+}
+$('show-chats').onclick = () => showChats($('chats').hidden);
+
+function replay(items) {
+  answer = null;
+  chat.replaceChildren();
+  for (const item of items) {
+    if (item.type === 'answer') { answer = null; answerText = ''; onChat({ type: 'text', text: item.text }); finish(); } else onChat(item);
+  }
+  chat.scrollTop = chat.scrollHeight;
+}
+
+/** Once an answer is complete, offer to copy it. */
+function finish() {
+  if (!answer) return;
+  const text = answerText, copy = button('Copy', () => { call('copy', text); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); }, { className: 'text' });
+  const near = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+  answer.after(make('div', { className: 'answer-actions' }, copy));
+  if (near) chat.scrollTop = chat.scrollHeight;
+  answer = null;
+}
 
 function approval({ id, what, why, routine }) {
   const reply = (yes, always) => { box.remove(); call('approve', id, yes, always); };
@@ -224,6 +394,13 @@ function approval({ id, what, why, routine }) {
 function onChat(event) {
   switch (event.type) {
     case 'start': busy = true; answer = null; answerText = ''; break;
+    case 'you': add(make('div', { className: 'you', textContent: event.text })); chat.scrollTop = chat.scrollHeight; break;
+    case 'offer-whole': {
+      const offer = button('Read the whole page', () => { if (!busy) { offer.remove(); setMode('ask'); send(event.text, { scope: 'page', whole: true }); } }, { className: 'offer', title: 'Slower: reads every part before answering' });
+      finish();
+      add(offer);
+      break;
+    }
     case 'status': add(make('div', { className: 'status', textContent: event.text })); break;
     case 'text':
       if (!answer) answer = add(make('div', { className: 'answer' }));
@@ -235,7 +412,7 @@ function onChat(event) {
     case 'step': add(make('div', { className: 'step ' + event.state }, event.text, event.state === 'failed' ? make('small', { textContent: event.why }) : null)); break;
     case 'approve': approval(event); break;
     case 'note': case 'error': add(make('div', { className: event.type, textContent: event.text })); if (event.type === 'error') checkModels(); break;
-    case 'end': busy = false; chat.querySelectorAll('.status, .ask').forEach(e => e.remove()); break;
+    case 'end': busy = false; finish(); chat.querySelectorAll('.status, .ask').forEach(e => e.remove()); break;
   }
   setIcon($('send-button'), busy ? 'stop' : 'send');
   $('send-button').title = busy ? 'Stop' : 'Send';
@@ -278,6 +455,8 @@ window.addEventListener('focus', () => { if (!ready && !$('setup').querySelector
 window.browser.on((name, data) => {
   if (name === 'state') { state = data; render(); }
   if (name === 'chat') onChat(data);
+  if (name === 'full') { full = data; render(); }
+  if (name === 'cleared') { answer = null; showChats(false); welcome(); lastPage = ''; render(); }
   if (name === 'quote') setQuote(data);
   if (name === 'model-progress') { const b = $('setup').querySelector('button'); if (b) b.textContent = data === null ? 'Preparing…' : `Downloading ${data}%`; }
   if (name === 'focus') {
