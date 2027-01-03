@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.3.0 (development build)
+## [1.3.1 (public test build)](https://github.com/YilmazTR/Agenticbrowser/releases/tag/v1.3.1-beta.1)
+
+- Keep usable history, bookmarks and shortcuts when some saved entries are malformed.
+- Preserve existing recovery copies and warn if an affected data file cannot safely be saved.
+- Require a direct local HTTP or HTTPS endpoint for Ollama and reject redirects.
+- Preserve unrelated release files when packaging fails and update the packaging dependency override.
+
+## 1.3.0 (public test build)
 
 - Added a searchable sidebar, pinned tabs, per-tab muting and selective reopening of the last 20 ordinary pages closed this session.
 - Bulk close commands skip pinned tabs and tabs in the other privacy mode.

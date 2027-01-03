@@ -88,6 +88,24 @@ test('a second damaged file cannot replace the first backup or be overwritten on
   assert.equal(fs.readFileSync(file, 'utf8'), '{second');
 });
 
+test('conversation recovery protects both the original backup and a second damaged file', t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'chats-'));
+  t.after(() => fs.rmSync(folder, { recursive: true }));
+  const file = path.join(folder, 'conversations.json');
+  fs.writeFileSync(file, '{first');
+  const chats = new Chats(folder);
+  chats.put({ id: 'example', title: 'Test', time: 1, items: [] });
+  chats.flush();
+  assert.equal(new Chats(folder).get('example').title, 'Test');
+  fs.writeFileSync(file, '{second');
+  t.mock.method(console, 'error', () => {});
+  const next = new Chats(folder);
+  assert.equal(next.readOnly, true);
+  next.clear();
+  assert.equal(fs.readFileSync(file + '.damaged', 'utf8'), '{first');
+  assert.equal(fs.readFileSync(file, 'utf8'), '{second');
+});
+
 test('address bar tells addresses from searches', () => {
   assert.equal(toUrl('example.com', 'google'), 'https://example.com/');
   assert.equal(toUrl('localhost:3000/a'), 'http://localhost:3000/a');

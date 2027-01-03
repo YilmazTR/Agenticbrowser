@@ -130,6 +130,10 @@ if (process.env.LIVE_MODEL) test('local model comparison', { timeout: 150000 }, 
   assert.equal(await ui.locator('.context div').count(), 2);
 });
 
+test('the browser reports the version of the release under test', async () => {
+  assert.equal(await ui.evaluate(() => state.version), require('../package.json').version);
+});
+
 test('browsing: open, go back and forward, and explain failures', async () => {
   await open('/', 'Shop');
   await open('/two', 'Two');

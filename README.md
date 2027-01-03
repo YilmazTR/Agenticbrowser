@@ -52,15 +52,14 @@ The list omits URL queries and fragments, so it may not identify a unique page. 
 ![Settings in dark mode](docs/settings-dark.png)
 
 ## Install
-Build 1.3 from source using the instructions below. The [older 1.2 Apple silicon test package](https://github.com/YilmazTR/Agenticbrowser/releases/tag/v1.2.0-beta.1) is unsigned and not notarized. It does not include the new 1.3 features. For the current build you need:
+The [1.3.1 Apple silicon test release](https://github.com/YilmazTR/Agenticbrowser/releases/tag/v1.3.1-beta.1) includes an unsigned macOS installer and checksum. It is not notarized by Apple. Use a separate test Mac or disposable VM. The installer can replace an existing copy in Applications. To build from this checkout you need:
 
 - [Node.js](https://nodejs.org) 22.12 or newer
 - [Ollama](https://ollama.com) with a model, such as `ollama pull gemma4:26b` (24 GB of memory) or `ollama pull qwen3:8b` (less memory)
 
-Then:
+From the root of this checkout:
 
-    git clone --branch faster-tabs-1.3 https://github.com/YilmazTR/Agenticbrowser.git
-    cd Agenticbrowser/app
+    cd app
     npm ci
     node node_modules/electron/install.js
     npm start              # try it

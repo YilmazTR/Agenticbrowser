@@ -28,6 +28,10 @@ Optional live smoke test (macOS/Linux): start Ollama, substitute an installed lo
 
 Packaging uses a temporary `@electron/asar` override for `glob` (GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3). Remove the override once the upstream range supports a patched release, regenerate the lockfile, and recheck package contents and tests on all three platforms. Keep release archives separate from the build target: packaging replaces its platform output, and failed builds may leave partial output. Never distribute a failed or testable build.
 
+## Local Mac installer check
+
+On Apple silicon, run `npm run package` from app/ in a fresh checkout, then `node build/mac-preview.js`. The helper rejects testable builds, verifies the extracted payload and writes an unsigned installer and SHA256SUMS.txt in a new dist/preview-* directory. Run `shasum -a 256 -c SHA256SUMS.txt` there. This does not install, notarize or publish the app. Use only disposable test accounts for installation tests.
+
 ## Where things are
 
 | File in `app/src` | What it does |
