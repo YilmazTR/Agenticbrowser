@@ -1,6 +1,5 @@
 // Makes a double-clickable app in dist/. Run with: npm run package
 // Add `-- --testable` for a build the tests can control; do not use that one for browsing.
-const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
@@ -36,4 +35,5 @@ async function main() {
     console.log(app);
   } else console.log(folder);
 }
-main().catch(error => { console.error(error); fs.rmSync(path.join(root, 'dist'), { recursive: true, force: true }); process.exit(1); });
+// dist can also contain other platforms' builds, checksums and release notes.
+main().catch(error => { console.error(error); process.exitCode = 1; });
